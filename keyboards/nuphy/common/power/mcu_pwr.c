@@ -164,31 +164,6 @@ void enter_deep_sleep(void) {
         gpio_set_pin_input_low(row_pins[i]);
     }
 
-    SYSCFG_EXTILineConfig(EXTI_PORT_R0, EXTI_PIN_R0);
-    SYSCFG_EXTILineConfig(EXTI_PORT_R1, EXTI_PIN_R1);
-    SYSCFG_EXTILineConfig(EXTI_PORT_R2, EXTI_PIN_R2);
-    SYSCFG_EXTILineConfig(EXTI_PORT_R3, EXTI_PIN_R3);
-    SYSCFG_EXTILineConfig(EXTI_PORT_R4, EXTI_PIN_R4);
-    SYSCFG_EXTILineConfig(EXTI_PORT_R5, EXTI_PIN_R5);
-
-    EXTI_InitTypeDef m_exti;
-    EXTI_StructInit(&m_exti);
-    m_exti.EXTI_Line    = 0XFFFF;
-    m_exti.EXTI_LineCmd = ENABLE;
-    m_exti.EXTI_Mode    = EXTI_Mode_Interrupt;
-    m_exti.EXTI_Trigger = EXTI_Trigger_Falling;
-    EXTI_Init(&m_exti);
-
-    NVIC_InitTypeDef NVIC_InitStructure;
-    NVIC_InitStructure.NVIC_IRQChannel         = EXTI4_15_IRQn;
-    NVIC_InitStructure.NVIC_IRQChannelPriority = 0;
-    NVIC_InitStructure.NVIC_IRQChannelCmd      = ENABLE;
-    NVIC_Init(&NVIC_InitStructure);
-    NVIC_InitStructure.NVIC_IRQChannel = EXTI0_1_IRQn;
-    NVIC_Init(&NVIC_InitStructure);
-    NVIC_InitStructure.NVIC_IRQChannel = EXTI2_3_IRQn;
-    NVIC_Init(&NVIC_InitStructure);
-
     led_pwr_sleep_handle();
 
     gpio_set_pin_output(DEVICE_MODE_PIN);
@@ -207,7 +182,46 @@ void enter_deep_sleep(void) {
 
     clear_report_buffer_and_queue();
 
+    SYSCFG_EXTILineConfig(EXTI_PORT_R0, EXTI_PIN_R0);
+    SYSCFG_EXTILineConfig(EXTI_PORT_R1, EXTI_PIN_R1);
+    SYSCFG_EXTILineConfig(EXTI_PORT_R2, EXTI_PIN_R2);
+    SYSCFG_EXTILineConfig(EXTI_PORT_R3, EXTI_PIN_R3);
+    SYSCFG_EXTILineConfig(EXTI_PORT_R4, EXTI_PIN_R4);
+    SYSCFG_EXTILineConfig(EXTI_PORT_R5, EXTI_PIN_R5);
+
+    const uint32_t wake_lines = (1u << EXTI_PIN_R0) | (1u << EXTI_PIN_R1) | (1u << EXTI_PIN_R2) | (1u << EXTI_PIN_R3) | (1u << EXTI_PIN_R4) | (1u << EXTI_PIN_R5);
+
+    // Discard stale GPIO edges after setup. Hold IRQ handlers until WFI returns
+    // so they cannot consume a new key edge before STOP entry.
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    EXTI_ClearFlag(0xFFFFu);
+    NVIC_ClearPendingIRQ(EXTI0_1_IRQn);
+    NVIC_ClearPendingIRQ(EXTI2_3_IRQn);
+    NVIC_ClearPendingIRQ(EXTI4_15_IRQn);
+
+    EXTI_InitTypeDef m_exti = {
+        .EXTI_Line    = wake_lines,
+        .EXTI_LineCmd = ENABLE,
+        .EXTI_Mode    = EXTI_Mode_Interrupt,
+        .EXTI_Trigger = EXTI_Trigger_Rising, // A pressed key connects a high column to a pulled-down row.
+    };
+    EXTI_Init(&m_exti);
+
+    NVIC_InitTypeDef NVIC_InitStructure;
+    NVIC_InitStructure.NVIC_IRQChannel         = EXTI4_15_IRQn;
+    NVIC_InitStructure.NVIC_IRQChannelPriority = 0;
+    NVIC_InitStructure.NVIC_IRQChannelCmd      = ENABLE;
+    NVIC_Init(&NVIC_InitStructure);
+    NVIC_InitStructure.NVIC_IRQChannel = EXTI0_1_IRQn;
+    NVIC_Init(&NVIC_InitStructure);
+    NVIC_InitStructure.NVIC_IRQChannel = EXTI2_3_IRQn;
+    NVIC_Init(&NVIC_InitStructure);
+
     PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
+    EXTI->IMR &= ~wake_lines;
+    EXTI->RTSR &= ~wake_lines;
+    __set_PRIMASK(primask);
 }
 
 void exit_deep_sleep(void) {

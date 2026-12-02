@@ -646,6 +646,7 @@ void PWR_EnterSTOPMode(uint32_t PWR_Regulator, uint8_t PWR_STOPEntry) {
 
     /* Set SLEEPDEEP bit of Cortex-M0 System Control Register */
     SCB->SCR |= SCB_SCR_SLEEPDEEP_Msk;
+    __DSB();
 
     /* Select STOP mode entry --------------------------------------------------*/
     if (PWR_STOPEntry == PWR_STOPEntry_WFI) {

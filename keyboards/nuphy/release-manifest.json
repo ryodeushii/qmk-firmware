@@ -172,6 +172,14 @@
       "keymap": "srgb",
       "work_mode": "THREE_MODE",
       "output_prefix": ""
+    },
+    {
+      "id": "air75v2-ansi-orgb-threemode",
+      "keyboard": "air75v2",
+      "layout": "ansi",
+      "keymap": "orgb",
+      "work_mode": "THREE_MODE",
+      "output_prefix": ""
     }
   ],
   "personal_targets": [

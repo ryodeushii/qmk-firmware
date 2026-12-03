@@ -26,7 +26,7 @@ class ReleaseManifestTest(unittest.TestCase):
         cls.manifest = load_manifest(MANIFEST_PATH)
 
     def test_manifest_has_expected_profiles_and_metadata(self):
-        self.assertEqual(len(resolve_targets(self.manifest, "release")), 21)
+        self.assertEqual(len(resolve_targets(self.manifest, "release")), 22)
         self.assertEqual(len(resolve_targets(self.manifest, "personal")), 5)
         self.assertEqual(len(self.manifest["release_metadata"]), 5)
         validate_manifest(self.manifest, REPOSITORY_ROOT)
@@ -52,7 +52,7 @@ class ReleaseManifestTest(unittest.TestCase):
         )
         self.assertEqual(
             (targets[-1]["keyboard"], targets[-1]["layout"], targets[-1]["keymap"]),
-            ("halo96v2", "ansi", "srgb"),
+            ("air75v2", "ansi", "orgb"),
         )
 
     def test_resolve_targets_rejects_unknown_profile(self):
@@ -153,12 +153,39 @@ class ReleaseManifestTest(unittest.TestCase):
         with self.assertRaisesRegex(ManifestError, "release keymap"):
             validate_manifest(manifest, REPOSITORY_ROOT)
 
-    def test_profile_count_mismatch_is_rejected(self):
+    def test_required_release_target_cannot_be_omitted(self):
         manifest = copy.deepcopy(self.manifest)
-        manifest["release_targets"].pop()
+        manifest["release_targets"].pop(0)
 
-        with self.assertRaisesRegex(ManifestError, "21 release"):
+        with self.assertRaisesRegex(ManifestError, "missing expected release targets.*air75v2"):
             validate_manifest(manifest, REPOSITORY_ROOT)
+
+    def test_openrgb_cannot_use_an_unsupported_release_mode(self):
+        manifest = copy.deepcopy(self.manifest)
+        orgb = next(target for target in manifest["release_targets"] if target["keymap"] == "orgb")
+        orgb["work_mode"] = "USB_MODE"
+
+        with self.assertRaisesRegex(ManifestError, "unexpected release targets.*orgb"):
+            validate_manifest(manifest, REPOSITORY_ROOT)
+
+    def test_openrgb_can_be_added_for_another_supported_board(self):
+        manifest = copy.deepcopy(self.manifest)
+        default = next(
+            target for target in manifest["release_targets"]
+            if target["keyboard"] == "halo75v2" and target["keymap"] == "default"
+        )
+        manifest["release_targets"].append(dict(default, id="halo75v2-ansi-orgb-threemode", keymap="orgb"))
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for target in manifest["release_targets"] + manifest["personal_targets"]:
+                source = root / "keyboards/nuphy" / target["keyboard"] / target["layout"] / "keymaps" / target["keymap"] / "keymap.c"
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.touch()
+            for path in manifest["release_metadata"]:
+                (root / path).touch()
+
+            validate_manifest(manifest, root)
 
     def test_invalid_qmk_base_is_rejected(self):
         manifest = copy.deepcopy(self.manifest)

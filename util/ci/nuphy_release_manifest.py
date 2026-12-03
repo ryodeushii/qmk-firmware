@@ -11,8 +11,6 @@ from typing import Any, Mapping, Sequence, Union
 PathLike = Union[str, Path]
 BASE_VERSION = "0.32.7"
 BASE_COMMIT = "ed80e21858"
-EXPECTED_RELEASE_COUNT = 21
-EXPECTED_PERSONAL_COUNT = 5
 EXPECTED_METADATA_COUNT = 5
 ALLOWED_MODES = frozenset({"USB_MODE", "THREE_MODE"})
 ALLOWED_OUTPUT_PREFIXES = frozenset({"", "wired-", "threemode-"})
@@ -191,7 +189,6 @@ def _expected_targets(profile: str) -> set:
 def _validate_targets(
     profile: str,
     records: Any,
-    expected_count: int,
     allowed_keymaps: Sequence[str],
     repo_root: Path,
     errors: list,
@@ -205,8 +202,6 @@ def _validate_targets(
             Profile name being validated.
         records
             Candidate target records from the manifest.
-        expected_count
-            Required number of records for the profile.
         allowed_keymaps
             Keymap names permitted in the profile.
         repo_root
@@ -221,11 +216,6 @@ def _validate_targets(
     if not _is_sequence(records):
         errors.append(f"{profile}_targets must be a JSON array")
         return
-
-    if len(records) != expected_count:
-        errors.append(
-            f"expected {expected_count} {profile} targets, found {len(records)}"
-        )
 
     actual_targets = set()
     for index, record in enumerate(records):
@@ -310,13 +300,19 @@ def _validate_targets(
             errors.append(f"{location} missing keymap source: {source}")
 
     expected_targets = _expected_targets(profile)
-    if actual_targets != expected_targets:
-        missing = sorted(expected_targets - actual_targets)
-        extra = sorted(actual_targets - expected_targets)
-        if missing:
-            errors.append(f"missing expected {profile} targets: {missing}")
-        if extra:
-            errors.append(f"unexpected {profile} targets: {extra}")
+    # OpenRGB is opt-in. Its board, mode and output prefix must match a
+    # standard release target, but not every board needs an OpenRGB keymap.
+    optional_targets = {
+        (keyboard, layout, "orgb", mode, output_prefix)
+        for keyboard, layout, keymap, mode, output_prefix in expected_targets
+        if profile == "release" and keymap == "default"
+    }
+    missing = sorted(expected_targets - actual_targets)
+    extra = sorted(actual_targets - expected_targets - optional_targets)
+    if missing:
+        errors.append(f"missing expected {profile} targets: {missing}")
+    if extra:
+        errors.append(f"unexpected {profile} targets: {extra}")
 
 
 
@@ -356,8 +352,7 @@ def validate_manifest(manifest: Mapping[str, object], repo_root: PathLike = ".")
     _validate_targets(
         "release",
         manifest.get("release_targets"),
-        EXPECTED_RELEASE_COUNT,
-        RELEASE_KEYMAPS,
+        (*RELEASE_KEYMAPS, "orgb"),
         root,
         errors,
         target_ids,
@@ -366,7 +361,6 @@ def validate_manifest(manifest: Mapping[str, object], repo_root: PathLike = ".")
     _validate_targets(
         "personal",
         manifest.get("personal_targets"),
-        EXPECTED_PERSONAL_COUNT,
         PERSONAL_KEYMAPS,
         root,
         errors,
@@ -574,8 +568,8 @@ def main(argv: Union[Sequence[str], None] = None) -> int:
             validate_manifest(manifest, args.repo_root)
             print(json.dumps({
                 "valid": True,
-                "release_targets": EXPECTED_RELEASE_COUNT,
-                "personal_targets": EXPECTED_PERSONAL_COUNT,
+                "release_targets": len(manifest["release_targets"]),
+                "personal_targets": len(manifest["personal_targets"]),
                 "release_metadata": EXPECTED_METADATA_COUNT,
             }, separators=(",", ":")))
         elif args.command == "targets":

@@ -18,16 +18,18 @@ All five supported board/layout combinations have a `THREE_MODE` release target.
 
 ## Firmware and metadata contract
 
-Release builds include keymaps `default`, `via`, and `srgb`. The release profile contains 21 firmware binaries:
+Release builds include keymaps `default`, `via`, and `srgb` for all listed build modes, plus `orgb` (OpenRGB) for Air75 V2 ANSI. The release profile contains 22 firmware binaries:
 
 | Board and layout | Build modes | Binaries |
 | --- | --- | ---: |
-| Air75 V2 ANSI | `THREE_MODE` | 3 |
+| Air75 V2 ANSI | `THREE_MODE` | 4 |
 | Gem80 ANSI | `USB_MODE`, `THREE_MODE` | 6 |
 | Gem80 ISO | `USB_MODE`, `THREE_MODE` | 6 |
 | Halo75 V2 ANSI | `THREE_MODE` | 3 |
 | Halo96 V2 ANSI | `THREE_MODE` | 3 |
-| **Total** |  | **21** |
+| **Total** |  | **22** |
+
+To ship OpenRGB on another supported board, add an `orgb` keymap that loads the `openrgb` module and add its release manifest entry with an existing build mode and output prefix for that layout. Keep it separate from `via`. NuPhy builds give the module a private USB descriptor copy under `.build`, so build order does not affect the tracked descriptor.
 
 Personal keymap `ryodeushii` is built separately for five binaries. It is not part of release support and is not attached to draft releases.
 

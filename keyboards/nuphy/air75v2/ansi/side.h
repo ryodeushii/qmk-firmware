@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <stdbool.h>
 #include <stdint.h>
-#define LOGO_LINE 6
-#define SIDE_LINE 6
-#define SIDE_LED_NUM (LOGO_LINE + SIDE_LINE)
 
 enum {
     SIDE_WAVE = 0,

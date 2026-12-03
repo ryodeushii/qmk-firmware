@@ -60,6 +60,9 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #define RGB_MATRIX_SLEEP
 
 #define WS2812_SIDE_REFRESH
+#define LOGO_LINE 6
+#define SIDE_LINE 6
+#define SIDE_LED_NUM (LOGO_LINE + SIDE_LINE)
 
 #define DEBOUNCE_STEP 1
 

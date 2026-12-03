@@ -21,6 +21,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "common/wireless/timing.h"
 #include "config.h"
 #include "host.h"
+#include "is31fl3763.h"
 #include "rgb_matrix.h"
 #include "side.h"
 #include "timer.h"
@@ -903,17 +904,19 @@ void device_reset_show(void) {
     gpio_write_pin_high(DC_BOOST_PIN);
     gpio_write_pin_high(RGB_DRIVER_SDB1);
     gpio_write_pin_high(RGB_DRIVER_SDB2);
+    is31fl3763_invalidate_pwm();
 
     for (int blink_cnt = 0; blink_cnt < 3; blink_cnt++) {
         rgb_matrix_set_color_all(0xFF, 0xFF, 0xFF);
         rgb_matrix_update_pwm_buffers();
-        rgb_matrix_set_color_all(0xFF, 0xFF, 0xFF);
+        // Keep both writes in each phase of the factory reset display.
+        is31fl3763_invalidate_pwm();
         rgb_matrix_update_pwm_buffers();
         wait_ms(200);
 
         rgb_matrix_set_color_all(0x00, 0x00, 0x00);
         rgb_matrix_update_pwm_buffers();
-        rgb_matrix_set_color_all(0x00, 0x00, 0x00);
+        is31fl3763_invalidate_pwm();
         rgb_matrix_update_pwm_buffers();
         wait_ms(200);
     }
@@ -935,6 +938,7 @@ void rgb_test_show(void) {
     gpio_write_pin_high(DC_BOOST_PIN);
     gpio_write_pin_high(RGB_DRIVER_SDB1);
     gpio_write_pin_high(RGB_DRIVER_SDB2);
+    is31fl3763_invalidate_pwm();
     rgb_matrix_set_color_all(0xFF, 0x00, 0x00);
     rgb_matrix_update_pwm_buffers();
     wait_ms(1000);

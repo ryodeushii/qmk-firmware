@@ -19,8 +19,6 @@
 
 #include "is31fl3763.h"
 
-#include "config.h"
-#include "gpio.h"
 #include "i2c_master.h"
 #include "wait.h"
 
@@ -173,6 +171,8 @@ void is31fl3763_init(uint8_t index) {
     is31fl3763_write_register(index, 0xFD, 0x00);
 
     wait_ms(10);
+    // Initialization cleared hardware PWM, but the buffered colors are retained.
+    g_pwm_buffer_update_required[index] = true;
 }
 
 void is31fl3763_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
@@ -181,9 +181,14 @@ void is31fl3763_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
     if (index >= 0 && index < RGB_MATRIX_LED_COUNT) {
         memcpy_P(&led, &g_is31_leds[index], sizeof(led));
 
-        g_pwm_buffer[led.driver][led.r]          = red;
-        g_pwm_buffer[led.driver][led.g]          = green;
-        g_pwm_buffer[led.driver][led.b]          = blue;
+        uint8_t *pwm = g_pwm_buffer[led.driver];
+        if (pwm[led.r] == red && pwm[led.g] == green && pwm[led.b] == blue) {
+            return;
+        }
+
+        pwm[led.r] = red;
+        pwm[led.g] = green;
+        pwm[led.b] = blue;
         g_pwm_buffer_update_required[led.driver] = true;
     }
 }
@@ -244,6 +249,12 @@ void is31fl3763_update_led_control_registers(uint8_t index) {
         }
     }
     g_led_control_registers_update_required[index] = false;
+}
+
+void is31fl3763_invalidate_pwm(void) {
+    for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
+        g_pwm_buffer_update_required[i] = true;
+    }
 }
 
 void is31fl3763_flush(void) {

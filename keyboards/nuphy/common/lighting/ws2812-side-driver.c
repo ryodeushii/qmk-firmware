@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include <ch.h>
 #include <hal.h>
+#include <string.h>
 
 #include "quantum.h"
+#include "ws2812-side-driver.h"
 #include "ws2812.h"
 
 #ifdef WS2812_TIMING
@@ -92,12 +94,22 @@ void side_send_byte(uint8_t byte) {
     }
 }
 
-// Setleds for standard RGB
-void side_ws2812_setleds(rgb_led_t *ledarray, uint16_t leds) {
+static rgb_t last_side_frame[SIDE_LED_NUM];
+static bool  last_side_frame_valid;
+
+void side_ws2812_invalidate(void) {
+    last_side_frame_valid = false;
+}
+
+void side_ws2812_setleds(const rgb_t *ledarray) {
+    if (last_side_frame_valid && memcmp(last_side_frame, ledarray, sizeof(last_side_frame)) == 0) {
+        return;
+    }
+
     // this code is very time dependent, so we need to disable interrupts
     chSysLock();
 
-    for (uint8_t i = 0; i < leds; i++) {
+    for (uint8_t i = 0; i < SIDE_LED_NUM; i++) {
         // WS2812 protocol dictates grb order
         side_send_byte(ledarray[i].g);
         side_send_byte(ledarray[i].r);
@@ -107,4 +119,7 @@ void side_ws2812_setleds(rgb_led_t *ledarray, uint16_t leds) {
     //   wait_ns(WS2812_RES);
 
     chSysUnlock();
+
+    memcpy(last_side_frame, ledarray, sizeof(last_side_frame));
+    last_side_frame_valid = true;
 }

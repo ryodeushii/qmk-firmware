@@ -22,6 +22,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "common/keyboard.h"
 #include "common/keys.h"
 #include "common/lighting/highlight.h"
+#include "common/lighting/ws2812-side-driver.h"
 #include "config.h"
 #include "host.h"
 #include "keyboard.h"
@@ -106,4 +107,5 @@ void gpio_init(void) {
 
     gpio_set_pin_output(DRIVER_SIDE_CS_PIN);
     gpio_write_pin_low(DRIVER_SIDE_CS_PIN);
+    side_ws2812_invalidate();
 }

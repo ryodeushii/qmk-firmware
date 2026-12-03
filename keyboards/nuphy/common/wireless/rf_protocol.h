@@ -1,6 +1,6 @@
 #pragma once
 
-#include "quantum/quantum.h"
+#include <stdint.h>
 
 #define UART_HEAD 0x5A
 #define FUNC_VALID_LEN 32
@@ -67,5 +67,5 @@ typedef struct {
 #define CMD_WRITE_DATA 0X80
 #define CMD_READ_DATA 0X81
 
-void    uart_send_report(uint8_t report_type, uint8_t *report_buf, uint8_t report_size);
+void    uart_send_report(uint8_t report_type, const uint8_t *report_buf, uint8_t report_size);
 uint8_t uart_send_cmd(uint8_t cmd, uint8_t ack_cnt, uint8_t delayms);

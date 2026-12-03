@@ -14,29 +14,18 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 */
 
-#include <stdint.h>
-#include <stdbool.h>
-#include "wait.h"
-#include "util.h"
 #include "matrix.h"
-#include "debounce.h"
-#include "quantum.h"
+#include "common/matrix_settle.h"
 
 #define rowA_bits (PAL_PORT_BIT(PAL_PAD(A0)) | PAL_PORT_BIT(PAL_PAD(A1)) | PAL_PORT_BIT(PAL_PAD(A2)) | PAL_PORT_BIT(PAL_PAD(A3)))
 #define rowC_bits (PAL_PORT_BIT(PAL_PAD(C14)) | PAL_PORT_BIT(PAL_PAD(C15)))
 #define colA_bits (PAL_PORT_BIT(PAL_PAD(A4)) | PAL_PORT_BIT(PAL_PAD(A5)) | PAL_PORT_BIT(PAL_PAD(A6)) | PAL_PORT_BIT(PAL_PAD(A8)) | PAL_PORT_BIT(PAL_PAD(A9)) | PAL_PORT_BIT(PAL_PAD(A10)) | PAL_PORT_BIT(PAL_PAD(A15)))
 #define colB_bits (PAL_PORT_BIT(PAL_PAD(B0)) | PAL_PORT_BIT(PAL_PAD(B1)) | PAL_PORT_BIT(PAL_PAD(B3)) | PAL_PORT_BIT(PAL_PAD(B9)) | PAL_PORT_BIT(PAL_PAD(B10)) | PAL_PORT_BIT(PAL_PAD(B11)) | PAL_PORT_BIT(PAL_PAD(B12)) | PAL_PORT_BIT(PAL_PAD(B13)) | PAL_PORT_BIT(PAL_PAD(B14)) | PAL_PORT_BIT(PAL_PAD(B15)))
 
-#ifndef MATRIX_DEBOUNCE
-#    define MATRIX_DEBOUNCE 10
-#endif
+static inline __attribute__((always_inline)) bool cols_are_high(void) {
+    return (((palReadPort(PAL_PORT(A0)) & colA_bits) ^ colA_bits) | ((palReadPort(PAL_PORT(B0)) & colB_bits) ^ colB_bits)) == 0;
+}
 
-/* matrix state(1:on, 0:off) */
-extern matrix_row_t raw_matrix[MATRIX_ROWS]; // raw values
-extern matrix_row_t matrix[MATRIX_ROWS];     // debounced values
-
-// matrix code
-// ultra fast read_cols code
 static inline matrix_row_t read_cols(void) {
     uint16_t portA_pin_state = palReadPort(PAL_PORT(A0));
     uint16_t portB_pin_state = palReadPort(PAL_PORT(B0));
@@ -69,12 +58,8 @@ void matrix_init_custom(void) {
 uint8_t matrix_scan_custom(matrix_row_t current_matrix[]) {
     bool changed = false;
 
-    // Set col, read rows
-
     for (uint8_t current_row = 0; current_row < MATRIX_ROWS; current_row++) {
-        uint8_t stable_threshold = MATRIX_DEBOUNCE;
-        while (stable_threshold > 0) // Wait for all Col signals to go HIGH
-            stable_threshold = ((((palReadPort(PAL_PORT(A0)) & colA_bits) ^ colA_bits) | ((palReadPort(PAL_PORT(B0)) & colB_bits) ^ colB_bits)) == 0) ? (stable_threshold - 1) : MATRIX_DEBOUNCE;
+        matrix_row_t unsettled = nuphy_matrix_unsettled_cols(cols_are_high, read_cols);
 
         select_row(current_row); // set row pin to LOW
         matrix_output_select_delay();
@@ -82,6 +67,7 @@ uint8_t matrix_scan_custom(matrix_row_t current_matrix[]) {
         matrix_row_t cols = read_cols();
         unselect_rows(); // set row pin to HIGH
 
+        cols = nuphy_matrix_keep_unsettled(cols, current_matrix[current_row], unsettled);
         changed |= (current_matrix[current_row] != cols);
 
         current_matrix[current_row] = cols;

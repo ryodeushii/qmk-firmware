@@ -26,6 +26,7 @@ void nuphy_rf_transport_init(void);
 void nuphy_rf_device_init(void);
 void nuphy_rf_repeat_reports(void);
 void nuphy_rf_poll(void);
+bool nuphy_rf_reset_in_progress(void);
 void nuphy_rf_enter_dfu(void);
 void nuphy_rf_set_link(uint8_t mode, uint8_t ack_count, uint8_t delay_ms);
 bool nuphy_rf_request_new_adv(uint8_t retries);

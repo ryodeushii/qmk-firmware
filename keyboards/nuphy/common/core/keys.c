@@ -3,6 +3,7 @@
 #include "../debounce.h"
 #include "../wireless.h"
 #include "../wireless/internal.h"
+#include "../wireless/rf_driver.h"
 #include "eeconfig.h"
 #include "host.h"
 #include "keys.h"
@@ -404,6 +405,5 @@ void break_all_key(void) {
 
     keymap_config.nkro = nkro_temp;
 
-    void clear_report_buffer(void);
     clear_report_buffer();
 }

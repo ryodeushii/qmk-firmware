@@ -1,13 +1,8 @@
 // Copyright 2024 Evgeny Kapusta (@ryodeushii)
 // SPDX-License-Identifier: GPL-2.0-or-later
 
-#include <stdint.h>
-#include <stdbool.h>
-#include "wait.h"
-#include "util.h"
 #include "matrix.h"
-#include "debounce.h"
-#include "quantum.h"
+#include "common/matrix_settle.h"
 
 // Define row and column masks
 #define rowA_bits (PAL_PORT_BIT(PAL_PAD(A0)) | PAL_PORT_BIT(PAL_PAD(A1)) | PAL_PORT_BIT(PAL_PAD(A2)) | PAL_PORT_BIT(PAL_PAD(A3)))
@@ -20,13 +15,9 @@
 #define colC_bits (PAL_PORT_BIT(PAL_PAD(C10)) | PAL_PORT_BIT(PAL_PAD(C11)) | PAL_PORT_BIT(PAL_PAD(C12)))
 #define colD_bits (PAL_PORT_BIT(PAL_PAD(D2)))
 
-#ifndef MATRIX_DEBOUNCE
-#    define MATRIX_DEBOUNCE 10
-#endif
-
-// matrix state
-extern matrix_row_t raw_matrix[MATRIX_ROWS];
-extern matrix_row_t matrix[MATRIX_ROWS];
+static inline __attribute__((always_inline)) bool cols_are_high(void) {
+    return (((palReadPort(GPIOA) & colA_bits) ^ colA_bits) | ((palReadPort(GPIOB) & colB_bits) ^ colB_bits) | ((palReadPort(GPIOC) & colC_bits) ^ colC_bits) | ((palReadPort(GPIOD) & colD_bits) ^ colD_bits)) == 0;
+}
 
 // Read all columns as one 32-bit value
 static inline matrix_row_t read_cols(void) {
@@ -67,15 +58,14 @@ uint8_t matrix_scan_custom(matrix_row_t current_matrix[]) {
     bool changed = false;
 
     for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
-        uint8_t debounce_guard = MATRIX_DEBOUNCE;
-        while (debounce_guard > 0)
-            debounce_guard = ((((palReadPort(GPIOA) & colA_bits) ^ colA_bits) | ((palReadPort(GPIOB) & colB_bits) ^ colB_bits) | ((palReadPort(GPIOC) & colC_bits) ^ colC_bits) | ((palReadPort(GPIOD) & colD_bits) ^ colD_bits)) == 0) ? debounce_guard - 1 : MATRIX_DEBOUNCE;
+        matrix_row_t unsettled = nuphy_matrix_unsettled_cols(cols_are_high, read_cols);
 
         select_row(row);
         matrix_output_select_delay();
         matrix_row_t cols = read_cols();
         unselect_rows();
 
+        cols = nuphy_matrix_keep_unsettled(cols, current_matrix[row], unsettled);
         changed |= (current_matrix[row] != cols);
         current_matrix[row] = cols;
     }

@@ -1,157 +1,103 @@
 /*
-Asymetric per-key algorithm. After pressing a key, it immediately changes state,
-with no further inputs accepted until DEBOUNCE milliseconds have occurred. After
-releasing a key, that state is pushed after no changes occur for DEBOUNCE milliseconds.
-*/
+ * Eager key-down with a per-key press lockout. Track stable release from the
+ * first observed up sample, but report key-up only after both windows expire.
+ */
 
 #include "quantum/debounce.h"
 #include "debounce.h"
 #include "../config/config.h"
 #include "timer.h"
-#include <stdlib.h>
-
-#ifdef PROTOCOL_CHIBIOS
-#    if CH_CFG_USE_MEMCORE == FALSE
-#        error ChibiOS is configured without a memory allocator. Your keyboard may have set `#define CH_CFG_USE_MEMCORE FALSE`, which is incompatible with this debounce algorithm.
-#    endif
-#endif
-
-#define ROW_SHIFTER ((matrix_row_t)1)
-#define DEBOUNCE_ELAPSED 0
+#include <string.h>
 
 typedef struct {
-    bool    pressed : 1;
-    uint8_t time : 7;
+    uint8_t press_remaining;
+    uint8_t release_remaining;
 } debounce_counter_t;
 
-static debounce_counter_t *debounce_counters;
-static fast_timer_t        last_time;
-static bool                counters_need_update;
-static bool                matrix_need_update;
-static bool                cooked_changed;
-
-static void update_debounce_counters_and_transfer_if_expired(matrix_row_t raw[], matrix_row_t cooked[], uint8_t elapsed_time);
-static void transfer_matrix_values(matrix_row_t raw[], matrix_row_t cooked[]);
+static debounce_counter_t debounce_counters[MATRIX_ROWS][MATRIX_COLS];
+static matrix_row_t       previous_raw[MATRIX_ROWS];
+static matrix_row_t       active_keys[MATRIX_ROWS];
+static fast_timer_t       last_time;
+static bool               timers_active;
 
 void debounce_init(void) {
-    const uint8_t rows = matrix_rows();
-    const uint8_t cols = matrix_cols();
-
-    debounce_counters = malloc(rows * cols * sizeof(debounce_counter_t));
-    int i             = 0;
-    for (uint8_t r = 0; r < rows; r++) {
-        for (uint8_t c = 0; c < cols; c++) {
-            debounce_counters[i++].time = DEBOUNCE_ELAPSED;
-        }
-    }
+    memset(debounce_counters, 0, sizeof(debounce_counters));
+    memset(previous_raw, 0, sizeof(previous_raw));
+    memset(active_keys, 0, sizeof(active_keys));
+    timers_active = false;
 }
 
-void debounce_free(void) {
-    free(debounce_counters);
-    debounce_counters = NULL;
+static inline uint8_t count_down(uint8_t remaining, fast_timer_t elapsed) {
+    return elapsed < remaining ? remaining - elapsed : 0;
 }
 
 bool debounce(matrix_row_t raw[], matrix_row_t cooked[], bool changed) {
-    bool updated_last = false;
-    cooked_changed    = false;
-
-    if (counters_need_update) {
-        fast_timer_t now          = timer_read_fast();
-        fast_timer_t elapsed_time = TIMER_DIFF_FAST(now, last_time);
-
-        last_time    = now;
-        updated_last = true;
-        if (elapsed_time > UINT8_MAX) {
-            elapsed_time = UINT8_MAX;
-        }
-
-        if (elapsed_time > 0) {
-            update_debounce_counters_and_transfer_if_expired(raw, cooked, elapsed_time);
-        }
+    if (!changed && !timers_active) {
+        return false;
     }
 
-    if (changed || matrix_need_update) {
-        if (!updated_last) {
-            last_time = timer_read_fast();
+    const fast_timer_t now     = timer_read_fast();
+    const fast_timer_t elapsed = TIMER_DIFF_FAST(now, last_time);
+    last_time                  = now;
+    if (!changed && elapsed == 0) {
+        return false;
+    }
+
+    bool cooked_changed = false;
+    timers_active       = false;
+
+    for (uint8_t row = 0; row < MATRIX_ROWS; ++row) {
+        const matrix_row_t raw_row     = raw[row];
+        const matrix_row_t raw_changes = raw_row ^ previous_raw[row];
+        matrix_row_t       work        = raw_changes | active_keys[row];
+        if (!work) {
+            continue;
         }
 
-        transfer_matrix_values(raw, cooked);
+        matrix_row_t cooked_row = cooked[row];
+        matrix_row_t pending    = 0;
+        for (uint8_t col = 0; work && col < MATRIX_COLS; ++col, work >>= 1) {
+            if (!(work & 1u)) {
+                continue;
+            }
+
+            const matrix_row_t  mask    = MATRIX_ROW_SHIFTER << col;
+            debounce_counter_t *counter = &debounce_counters[row][col];
+            counter->press_remaining    = count_down(counter->press_remaining, elapsed);
+
+            if (raw_row & mask) {
+                counter->release_remaining = 0;
+                if (!(cooked_row & mask)) {
+                    cooked_row |= mask;
+                    counter->press_remaining = keyboard_config.common.debounce_press_ms;
+                }
+            } else {
+                // A new up sample starts a fresh window, even during press lockout.
+                if (raw_changes & mask) {
+                    counter->release_remaining = keyboard_config.common.debounce_release_ms;
+                } else {
+                    counter->release_remaining = count_down(counter->release_remaining, elapsed);
+                }
+                if (!counter->press_remaining && !counter->release_remaining) {
+                    cooked_row &= ~mask;
+                }
+            }
+
+            if (counter->press_remaining || counter->release_remaining) {
+                pending |= mask;
+            }
+        }
+
+        if (cooked[row] != cooked_row) {
+            cooked[row]    = cooked_row;
+            cooked_changed = true;
+        }
+        previous_raw[row] = raw_row;
+        active_keys[row]  = pending;
+        timers_active |= pending != 0;
     }
 
     return cooked_changed;
-}
-
-static void update_debounce_counters_and_transfer_if_expired(matrix_row_t raw[], matrix_row_t cooked[], uint8_t elapsed_time) {
-    debounce_counter_t *debounce_pointer = debounce_counters;
-    const uint8_t       rows             = matrix_rows();
-    const uint8_t       cols             = matrix_cols();
-
-    counters_need_update = false;
-    matrix_need_update   = false;
-
-    for (uint8_t row = 0; row < rows; row++) {
-        for (uint8_t col = 0; col < cols; col++) {
-            matrix_row_t col_mask = (ROW_SHIFTER << col);
-
-            if (debounce_pointer->time != DEBOUNCE_ELAPSED) {
-                if (debounce_pointer->time <= elapsed_time) {
-                    debounce_pointer->time = DEBOUNCE_ELAPSED;
-
-                    if (debounce_pointer->pressed) {
-                        // key-down: eager
-                        matrix_need_update = true;
-                    } else {
-                        // key-up: defer
-                        matrix_row_t cooked_next = (cooked[row] & ~col_mask) | (raw[row] & col_mask);
-                        cooked_changed |= cooked_next ^ cooked[row];
-                        cooked[row] = cooked_next;
-                    }
-                } else {
-                    debounce_pointer->time -= elapsed_time;
-                    counters_need_update = true;
-                }
-            }
-            debounce_pointer++;
-        }
-    }
-}
-
-static void transfer_matrix_values(matrix_row_t raw[], matrix_row_t cooked[]) {
-    debounce_counter_t *debounce_pointer = debounce_counters;
-    const uint8_t       rows             = matrix_rows();
-    const uint8_t       cols             = matrix_cols();
-
-    matrix_need_update = false;
-
-    for (uint8_t row = 0; row < rows; row++) {
-        matrix_row_t delta = raw[row] ^ cooked[row];
-        for (uint8_t col = 0; col < cols; col++) {
-            matrix_row_t col_mask = (ROW_SHIFTER << col);
-
-            if (delta & col_mask) {
-                if (debounce_pointer->time == DEBOUNCE_ELAPSED) {
-                    debounce_pointer->pressed = (raw[row] & col_mask);
-                    // debounce_pointer->time    = g_config.debounce_press_ms; // FIXME: original place of debounce
-                    counters_need_update = true;
-
-                    if (debounce_pointer->pressed) {
-                        // key-down: eager
-                        cooked[row] ^= col_mask;
-                        cooked_changed         = true;
-                        debounce_pointer->time = keyboard_config.common.debounce_press_ms;
-                    } else {
-                        debounce_pointer->time = keyboard_config.common.debounce_release_ms;
-                    }
-                }
-            } else if (debounce_pointer->time != DEBOUNCE_ELAPSED) {
-                if (!debounce_pointer->pressed) {
-                    // key-up: defer
-                    debounce_pointer->time = DEBOUNCE_ELAPSED;
-                }
-            }
-            debounce_pointer++;
-        }
-    }
 }
 
 void adjust_debounce(uint8_t dir, DEBOUNCE_EVENT debounce_event) {

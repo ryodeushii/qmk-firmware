@@ -17,18 +17,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-#include "quantum.h"
+#include <stdbool.h>
+#include <stdint.h>
 
-typedef struct {
-    uint8_t cmd;
-    uint8_t length;
-    uint8_t repeat;     // track number of times it's been resent
-    uint8_t buffer[16]; // set to max length used
-} report_buffer_t;
-
-typedef struct {
-    bool (*enqueue)(report_buffer_t *report);
-    bool (*dequeue)(report_buffer_t *report);
-    bool (*is_empty)(void);
-    void (*clear)(void);
-} rf_queue_t;
+// False means the stream overflowed and will send all-up reports before accepting more input on the wire.
+bool rf_reports_submit(bool ready, uint8_t cmd, const uint8_t *payload, uint8_t length);
+void rf_reports_task(uint32_t inactivity);
+void rf_reports_delay_repair(void);
+void clear_report_buffer(void);
+void clear_report_buffer_and_queue(void);

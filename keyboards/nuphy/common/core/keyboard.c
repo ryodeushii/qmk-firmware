@@ -70,66 +70,79 @@ static void apply_os_mode(bool switch_high, bool show_indicator) {
  */
 void long_press_key(void) {
     static uint32_t long_press_timer = 0;
+    static bool     factory_reset_pending;
+#if (WORK_MODE == THREE_MODE)
+    static uint8_t pairing_target = LINK_USB;
+#endif
 
     if (timer_elapsed32(long_press_timer) < 100) return;
     long_press_timer = timer_read32();
+    const bool resetting = nuphy_rf_reset_in_progress();
 
     // Open a new RF device
     if (f_rf_sw_press) {
 #if (WORK_MODE == THREE_MODE)
         rf_sw_press_delay++;
         if (rf_sw_press_delay >= RF_LONG_PRESS_DELAY) {
-            f_rf_sw_press = 0;
-
-            nuphy_wireless_set_active_link(rf_sw_temp);
-            nuphy_rf_request_new_adv(5);
+            f_rf_sw_press  = 0;
+            pairing_target = rf_sw_temp;
         }
 #endif
     } else {
         rf_sw_press_delay = 0;
     }
+#if (WORK_MODE == THREE_MODE)
+    if (pairing_target != LINK_USB && !resetting) {
+        nuphy_wireless_set_active_link(pairing_target);
+        pairing_target = LINK_USB;
+        nuphy_rf_request_new_adv(5);
+    }
+#endif
 
     // The device is restored to factory Settings
     if (f_dev_reset_press) {
         dev_reset_press_delay++;
         if (dev_reset_press_delay >= DEV_RESET_PRESS_DELAY) {
-            f_dev_reset_press = 0;
-
-            nuphy_wireless_status_t status;
-            nuphy_wireless_get_status(&status);
-
-            if (status.link_mode != LINK_USB) {
-                if (status.link_mode != LINK_RF_24) {
-                    nuphy_wireless_set_active_link(LINK_BT_1);
-                }
-            } else {
-                nuphy_wireless_set_active_link(LINK_BT_1);
-                nuphy_wireless_set_active_link(LINK_USB);
-            }
-
-            nuphy_wireless_get_status(&status);
-            nuphy_rf_set_link(status.link_mode, 10, 10);
-            wait_ms(500);
-            nuphy_rf_factory_reset();
-
-            void device_reset_show(void);
-            void device_reset_init(void);
-
-            eeconfig_init();
-            device_reset_show();
-            device_reset_init();
-
-            nuphy_wireless_get_status(&status);
-            if (status.sys_sw_state == SYS_SW_MAC) {
-                default_layer_set(1 << 0);
-                keymap_config.nkro = 0;
-            } else {
-                default_layer_set(1 << 2);
-                keymap_config.nkro = 1;
-            }
+            f_dev_reset_press     = 0;
+            factory_reset_pending = true;
         }
     } else {
         dev_reset_press_delay = 0;
+    }
+    if (factory_reset_pending && !resetting) {
+        factory_reset_pending = false;
+        nuphy_wireless_status_t status;
+        nuphy_wireless_get_status(&status);
+
+        if (status.link_mode != LINK_USB) {
+            if (status.link_mode != LINK_RF_24) {
+                nuphy_wireless_set_active_link(LINK_BT_1);
+            }
+        } else {
+            nuphy_wireless_set_active_link(LINK_BT_1);
+            nuphy_wireless_set_active_link(LINK_USB);
+        }
+
+        nuphy_wireless_get_status(&status);
+        nuphy_rf_set_link(status.link_mode, 10, 10);
+        wait_ms(500);
+        nuphy_rf_factory_reset();
+
+        void device_reset_show(void);
+        void device_reset_init(void);
+
+        eeconfig_init();
+        device_reset_show();
+        device_reset_init();
+
+        nuphy_wireless_get_status(&status);
+        if (status.sys_sw_state == SYS_SW_MAC) {
+            default_layer_set(1 << 0);
+            keymap_config.nkro = 0;
+        } else {
+            default_layer_set(1 << 2);
+            keymap_config.nkro = 1;
+        }
     }
 
     // Enter the RGB test mode

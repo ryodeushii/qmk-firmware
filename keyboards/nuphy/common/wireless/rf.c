@@ -25,6 +25,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "rf_protocol.h"
 #include "uart.h" // qmk uart.h
 #include "rf_queue.h"
+#include "rf_reset.h"
 
 enum {
     HOST_USB_TYPE = 0,
@@ -53,7 +54,6 @@ bool     f_uart_ack        = 0;
 bool     f_rf_read_data_ok = 0;
 bool     f_rf_sts_sysc_ok  = 0;
 bool     f_rf_new_adv_ok   = 0;
-bool     f_rf_reset        = 0;
 bool     f_rf_hand_ok      = 0;
 bool     f_goto_sleep      = 0;
 bool     f_wakeup_prepare  = 0;
@@ -63,14 +63,25 @@ uint16_t rf_linking_time   = 0;
 uint8_t  func_tab[32]     = {0};
 uint8_t  sync_lost        = 0;
 uint8_t  disconnect_delay = 0;
-uint32_t uart_rpt_timer   = 0;
 
-report_buffer_t report_buff_a = {0};
-report_buffer_t report_buff_b = {0};
+static bool             reset_pending;
+static rf_reset_phase_t reset_phase;
+static uint32_t         reset_phase_started;
+static uint32_t         status_sync_timer;
+static bool             wakeup_pending;
+static bool             dfu_pending;
+static struct {
+    bool    pending;
+    uint8_t mode;
+    uint8_t ack_count;
+    uint8_t delay_ms;
+} pending_link;
+
+// Keep a debugger-visible diagnostic in profiles without a console.
+static volatile uint32_t report_overflows;
 
 extern host_driver_t *m_host_driver;
 extern host_driver_t  rf_host_driver;
-extern rf_queue_t      rf_queue;
 extern uint8_t         host_mode;
 extern uint8_t         rf_blink_cnt;
 extern uint32_t        no_act_time;
@@ -78,7 +89,6 @@ extern bool            f_send_channel;
 extern bool            f_dial_sw_init_ok;
 
 void    uart_init(uint32_t baud); // qmk uart.c
-void    uart_send_report(uint8_t report_type, uint8_t *report_buf, uint8_t report_size);
 void    uart_send_bytes(uint8_t *Buffer, uint32_t Length);
 uint8_t get_checksum(uint8_t *buf, uint8_t len);
 void    uart_receive_pro(void);
@@ -110,102 +120,15 @@ static void set_utf16le_name_command(uint8_t cmd_type, const char *name) {
     Usart_Mgr.TXDBuf[6 + name_len * 2] = get_checksum(Usart_Mgr.TXDBuf + 4, Usart_Mgr.TXDBuf[3]);
 }
 
-/**
- * @brief Get variable uart key send repeat interval.
- */
-static uint8_t get_repeat_interval(void) {
-    uint8_t interval = MAX(report_buff_a.repeat, report_buff_b.repeat);
-    if (interval == 0) {
-        return 50;
-    } else if (interval <= 4) {
-        return 8;
-    } else if (interval <= 7) {
-        return 12;
-    } else if (interval <= 10) {
-        return 14;
-    }
-    return 25;
+static bool rf_reports_ready(void) {
+    return !nuphy_rf_reset_in_progress() && f_dial_sw_init_ok && dev_info.link_mode != LINK_USB && dev_info.rf_state == RF_CONNECT;
 }
 
-/**
- * @brief Reset report buffers.
- */
-void clear_report_buffer(void) {
-    if (report_buff_a.cmd) memset(&report_buff_a.cmd, 0, sizeof(report_buffer_t));
-    if (report_buff_b.cmd) memset(&report_buff_b.cmd, 0, sizeof(report_buffer_t));
-}
-
-/**
- * @brief Reset report buffers and clear the queue
- */
-void clear_report_buffer_and_queue(void) {
-    clear_report_buffer();
-    rf_queue.clear();
-}
-
-/**
- * @brief Repeating reports from queue.
- */
-void uart_send_repeat_from_queue(void) {
-    static uint32_t        dequeue_timer = 0;
-    static uint32_t        repeat_timer  = 0;
-    static report_buffer_t report_buff   = {0};
-    static bool            do_repeat     = true;
-    if (timer_elapsed32(dequeue_timer) > 25 && !rf_queue.is_empty()) {
-        rf_queue.dequeue(&report_buff);
-        dequeue_timer = timer_read32();
-        // Repeat only keyboard reports. Extra reports actually repeat the keys.
-        do_repeat = (report_buff.cmd == CMD_RPT_BYTE_KB || report_buff.cmd == CMD_RPT_BIT_KB);
-    }
-
-    // queue is empty, continue sending from standard process.
-    if (rf_queue.is_empty()) {
-        clear_report_buffer_and_queue();
-        if (do_repeat) report_buff_a = report_buff;
-    }
-
-    if (report_buff.repeat == 0 || (do_repeat && timer_elapsed32(repeat_timer) > 3)) {
-        uart_send_report(report_buff.cmd, report_buff.buffer, report_buff.length);
-        // report_buff.repeat++; // NOTE: probably cause of non sleeping on conn timeout
-        repeat_timer = timer_read32();
-    }
-}
-
-/**
- * @brief  Uart send keys report.
- * @note   Repeats the last sent key reports periodically to reduce stuck keys.
- */
-void uart_send_report_repeat(void) {
+void rf_submit_report(uint8_t cmd, const uint8_t *payload, uint8_t length) {
     if (dev_info.link_mode == LINK_USB) return;
-
-    if (dev_info.rf_state != RF_CONNECT) {
-        // toss away queue after some time if disconnected to prevent sending random keys
-        if (no_act_time > 100) clear_report_buffer_and_queue(); // 1 second
-        return;
-    }
-
-    // queue is not empty, send from queue.
-    if (!rf_queue.is_empty()) {
-        uart_send_repeat_from_queue();
-        return;
-    }
-
-    uint8_t interval = get_repeat_interval();
-    if (timer_elapsed32(uart_rpt_timer) >= interval) {
-        if (no_act_time <= 25) { // increments every 10ms
-            if (report_buff_a.cmd) {
-                uart_send_report(report_buff_a.cmd, report_buff_a.buffer, report_buff_a.length);
-                report_buff_a.repeat++;
-            }
-
-            if (report_buff_b.cmd) {
-                uart_send_report(report_buff_b.cmd, report_buff_b.buffer, report_buff_b.length);
-                report_buff_b.repeat++;
-            }
-        } else { // clear the report buffer
-            clear_report_buffer_and_queue();
-        }
-        uart_rpt_timer = timer_read32();
+    if (!rf_reports_submit(rf_reports_ready(), cmd, payload, length)) {
+        ++report_overflows;
+        dprintf("RF report queue overflow; releasing input state\n");
     }
 }
 
@@ -326,6 +249,7 @@ void rf_protocol_receive(void) {
  */
 uint8_t uart_send_cmd(uint8_t cmd, uint8_t wait_ack, uint8_t delayms) {
     uint8_t i;
+    if (nuphy_rf_reset_in_progress()) return TX_BUSY;
     wait_ms(delayms);
 
     memset(&Usart_Mgr.TXDBuf[0], 0, UART_MAX_LEN);
@@ -473,20 +397,12 @@ uint8_t uart_send_cmd(uint8_t cmd, uint8_t wait_ack, uint8_t delayms) {
  * @brief RF module state sync.
  */
 void dev_sts_sync(void) {
-    static uint32_t interval_timer  = 0;
-    static uint8_t  link_state_temp = RF_DISCONNECT;
+    static uint8_t link_state_temp = RF_DISCONNECT;
 
-    if (timer_elapsed32(interval_timer) < 200) return;
-    interval_timer = timer_read32();
+    if (reset_pending || nuphy_rf_reset_in_progress() || timer_elapsed32(status_sync_timer) < 200) return;
+    status_sync_timer = timer_read32();
 
-    if (f_rf_reset) {
-        f_rf_reset = 0;
-        wait_ms(100);
-        gpio_write_pin_low(NRF_RESET_PIN);
-        wait_ms(50);
-        gpio_write_pin_high(NRF_RESET_PIN);
-        wait_ms(50);
-    } else if (f_send_channel) {
+    if (f_send_channel) {
         f_send_channel = 0;
         uart_send_cmd(CMD_SET_LINK, 10, 10);
     }
@@ -528,12 +444,12 @@ void dev_sts_sync(void) {
     uart_send_cmd(CMD_RF_STS_SYSC, 1, 0);
 
     /* reset report repeat timer, might reduce repeat keys? */
-    uart_rpt_timer = timer_read32();
+    rf_reports_delay_repair();
 
     if (dev_info.link_mode != LINK_USB) {
         if (++sync_lost >= 5) {
-            sync_lost  = 0;
-            f_rf_reset = 1;
+            sync_lost     = 0;
+            reset_pending = true;
         }
     }
 }
@@ -581,11 +497,7 @@ uint8_t get_checksum(uint8_t *buf, uint8_t len) {
  * @param report_buf  report_buf
  * @param report_size  report_size
  */
-void uart_send_report(uint8_t report_type, uint8_t *report_buf, uint8_t report_size) {
-    if (f_dial_sw_init_ok == 0) return;
-    if (dev_info.link_mode == LINK_USB) return;
-    if (dev_info.rf_state != RF_CONNECT) return;
-
+void uart_send_report(uint8_t report_type, const uint8_t *report_buf, uint8_t report_size) {
     Usart_Mgr.TXDBuf[0] = UART_HEAD;
     Usart_Mgr.TXDBuf[1] = report_type;
     Usart_Mgr.TXDBuf[2] = 0x01;
@@ -595,8 +507,6 @@ void uart_send_report(uint8_t report_type, uint8_t *report_buf, uint8_t report_s
     Usart_Mgr.TXDBuf[4 + report_size] = get_checksum(&Usart_Mgr.TXDBuf[4], report_size);
 
     uart_send_bytes(&Usart_Mgr.TXDBuf[0], report_size + 5);
-
-    uart_rpt_timer = timer_read32(); // reset uart repeat timer.
 }
 
 /**
@@ -707,19 +617,77 @@ void nuphy_rf_device_init(void) {
 }
 
 void nuphy_rf_repeat_reports(void) {
-    uart_send_report_repeat();
+    if (rf_reports_ready()) {
+        rf_reports_task(no_act_time);
+    } else if (dev_info.link_mode != LINK_USB && dev_info.rf_state != RF_CONNECT && no_act_time > 100) {
+        // Drop stale disconnected edges, but retain any pending overflow releases.
+        clear_report_buffer_and_queue();
+    }
+}
+
+bool nuphy_rf_reset_in_progress(void) {
+    return reset_phase != RF_RESET_IDLE;
+}
+
+static void rf_reset_task(void) {
+    if (reset_phase == RF_RESET_IDLE) {
+        if (reset_pending && timer_elapsed32(status_sync_timer) >= 200) {
+            reset_pending       = false;
+            reset_phase         = RF_RESET_PRE_DELAY;
+            reset_phase_started = timer_read32();
+            status_sync_timer   = reset_phase_started;
+            dev_info.rf_state   = RF_IDLE;
+        }
+        return;
+    }
+
+    const rf_reset_phase_t next = rf_reset_next_phase(reset_phase, timer_elapsed32(reset_phase_started));
+    if (next == reset_phase) return;
+    if (next == RF_RESET_HELD_LOW) gpio_write_pin_low(NRF_RESET_PIN);
+    if (next == RF_RESET_SETTLING) gpio_write_pin_high(NRF_RESET_PIN);
+    // Measure each phase from its actual GPIO transition, not the original deadline.
+    reset_phase_started = timer_read32();
+    reset_phase         = next;
 }
 
 void nuphy_rf_poll(void) {
+    rf_reset_task();
+    if (nuphy_rf_reset_in_progress()) return;
+
+    if (wakeup_pending) {
+        wakeup_pending = false;
+        nuphy_rf_prepare_wakeup();
+    }
+    if (pending_link.pending) {
+        pending_link.pending = false;
+        if (pending_link.mode == dev_info.link_mode) {
+            uart_send_cmd(CMD_SET_LINK, pending_link.ack_count, pending_link.delay_ms);
+        }
+    }
+    if (dfu_pending) {
+        dfu_pending = false;
+        if (dev_info.link_mode == LINK_USB) nuphy_rf_enter_dfu();
+    }
     uart_receive_pro();
 }
 
 void nuphy_rf_enter_dfu(void) {
+    if (nuphy_rf_reset_in_progress()) {
+        dfu_pending = true;
+        return;
+    }
     uart_send_cmd(CMD_RF_DFU, 10, 20);
 }
 
 void nuphy_rf_set_link(uint8_t mode, uint8_t ack_count, uint8_t delay_ms) {
     nuphy_wireless_set_active_link(mode);
+    if (nuphy_rf_reset_in_progress()) {
+        pending_link.pending   = true;
+        pending_link.mode      = dev_info.link_mode;
+        pending_link.ack_count = ack_count;
+        pending_link.delay_ms  = delay_ms;
+        return;
+    }
     uart_send_cmd(CMD_SET_LINK, ack_count, delay_ms);
 }
 
@@ -747,6 +715,10 @@ void nuphy_rf_prepare_wakeup(void) {
     }
 
     dev_info.rf_state = RF_IDLE;
+    if (nuphy_rf_reset_in_progress()) {
+        wakeup_pending = true;
+        return;
+    }
     uart_send_cmd(CMD_HAND, 0, 1);
 }
 

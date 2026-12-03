@@ -44,6 +44,9 @@ void deep_sleep_handle(void) {
  * @brief  Sleep Handle.
  */
 void sleep_handle(void) {
+    // STOP would halt the housekeeping clock and could leave the reset pin low.
+    if (nuphy_rf_reset_in_progress()) return;
+
     static uint32_t delay_step_timer     = 0;
     static uint8_t  usb_suspend_debounce = 0;
 #if (WORK_MODE == THREE_MODE)

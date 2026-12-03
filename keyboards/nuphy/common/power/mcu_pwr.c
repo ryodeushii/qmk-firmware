@@ -240,15 +240,14 @@ void exit_deep_sleep(void) {
 
     stm32_clock_init();
 
-    // After STOP mode the MCU runs on HSI until stm32_clock_init(); restoring the
-    // LEDs before that would drive WS2812 timing from the wrong clock.
-    led_pwr_wake_handle();
-
     if (tim6_enabled) TIM_Cmd(TIM6, ENABLE);
 
 #if (WORK_MODE == THREE_MODE)
     nuphy_rf_prepare_wakeup();
 #endif
+    // Restore the LEDs only after the system clock is back at its normal rate.
+    led_pwr_wake_handle();
+
     nuphy_wireless_get_status(&status);
     if (status.link_mode == LINK_USB) {
         if (USB_DRIVER.state == USB_SUSPENDED) {
@@ -273,10 +272,10 @@ void exit_light_sleep(void) {
     nuphy_wireless_status_t status;
     sleeping = false;
 
-    led_pwr_wake_handle();
 #if (WORK_MODE == THREE_MODE)
     nuphy_rf_prepare_wakeup();
 #endif
+    led_pwr_wake_handle();
     nuphy_wireless_get_status(&status);
     if (status.link_mode == LINK_USB) {
         if (USB_DRIVER.state == USB_SUSPENDED) {

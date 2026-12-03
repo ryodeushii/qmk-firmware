@@ -40,7 +40,7 @@ Enter the bootloader in one way:
 
 ## Notes
 
-* Since the version 1.1.0.2 the keyboard uses asyncronous debounce algorithm. To control debounce values for press and release events you can use VIA (usevia.app) or using binds on the keyboard. Press deounbe default binds can be found in PDF or MD file with binds. Default binds for release debounce aren't set, so you have to configure them to your preference.
+* Key-down reports immediately. Key-up reports once both the press lockout and the stable release window have elapsed. The release window starts on the first up sample, even during press lockout. Set release debounce to `0 ms` to skip only the release window. Both settings are adjustable in VIA or through keybinds; see the keybinds guide below.
 
 ## Keybinds guide
 

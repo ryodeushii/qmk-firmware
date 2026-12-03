@@ -39,3 +39,4 @@ extern uint16_t        rf_link_show_time;
 extern uint16_t        rf_linking_time;
 
 void nuphy_wireless_switch_to_saved_link(void);
+void rf_submit_report(uint8_t cmd, const uint8_t *payload, uint8_t length);

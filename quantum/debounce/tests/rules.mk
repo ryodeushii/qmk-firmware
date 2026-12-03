@@ -53,3 +53,9 @@ debounce_asym_eager_defer_pk_DEFS := $(DEBOUNCE_COMMON_DEFS)
 debounce_asym_eager_defer_pk_SRC := $(DEBOUNCE_COMMON_SRC) \
 	$(QUANTUM_PATH)/debounce/asym_eager_defer_pk.c \
 	$(QUANTUM_PATH)/debounce/tests/asym_eager_defer_pk_tests.cpp
+
+debounce_nuphy_DEFS := $(DEBOUNCE_COMMON_DEFS) -DDEBOUNCE_STEP=1
+debounce_nuphy_SRC := $(DEBOUNCE_COMMON_SRC) \
+	keyboards/nuphy/common/core/debounce.c \
+	$(QUANTUM_PATH)/debounce/tests/nuphy_test_config.c \
+	$(QUANTUM_PATH)/debounce/tests/nuphy_debounce_tests.cpp

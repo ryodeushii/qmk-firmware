@@ -28,6 +28,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "../wireless.h"
 #include "../wireless/rf_driver.h"
 
+#ifdef WS2812_SIDE_REFRESH
+#    include "../lighting/ws2812-side-driver.h"
+#endif
+#ifdef IS31FL3763_I2C_ADDRESS_1
+#    include "is31fl3763.h"
+#endif
+
 #if defined(DRIVER_SIDE_DI_PIN)
 #    define NUPHY_PREPARE_SIDE_DRIVER_FOR_SLEEP()    \
         do {                                         \
@@ -329,6 +336,15 @@ void pwr_rgb_led_on(void) {
 
     NUPHY_RGB_POWER_ON();
     rgb_led_on = 1;
+
+#ifdef WS2812_SIDE_REFRESH
+    // The matrix boost rail also supplies the physical side chain.
+    side_ws2812_invalidate();
+#endif
+#ifdef IS31FL3763_I2C_ADDRESS_1
+    // A flush while the rail was off does not restore the hardware PWM.
+    is31fl3763_invalidate_pwm();
+#endif
 }
 
 void pwr_side_led_off(void) {
@@ -343,6 +359,9 @@ void pwr_side_led_on(void) {
 
     NUPHY_SIDE_POWER_ON();
     side_led_on = 1;
+#ifdef WS2812_SIDE_REFRESH
+    side_ws2812_invalidate();
+#endif
 }
 
 bool is_rgb_led_on(void) {

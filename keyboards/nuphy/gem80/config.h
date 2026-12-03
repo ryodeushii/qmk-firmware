@@ -60,6 +60,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define RGB_MATRIX_SLEEP
 
 #define WS2812_SIDE_REFRESH
+#define LOGO_LINE 7
+#define SIDE_LINE 5
+#define SIDE_LED_NUM (LOGO_LINE + SIDE_LINE)
 // #define DEBUG_MATRIX_SCAN_RATE
 
 // NOTE: uncomment if you want to have random colors in Reactive RGB effects

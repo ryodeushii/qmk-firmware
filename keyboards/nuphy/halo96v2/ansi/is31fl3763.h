@@ -51,6 +51,7 @@ void is31fl3763_set_led_control_register(uint8_t index, bool red, bool green, bo
 void is31fl3763_update_pwm_buffers(uint8_t index);
 void is31fl3763_update_led_control_registers(uint8_t index);
 
+void is31fl3763_invalidate_pwm(void);
 void is31fl3763_flush(void);
 
 #define PUR_0R 0x00   // No PUR resistor

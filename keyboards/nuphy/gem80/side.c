@@ -8,6 +8,7 @@
 #include "timer.h"
 #include "side.h"
 #include "common/lighting/side_table.h"
+#include "common/lighting/ws2812-side-driver.h"
 #include "common/wireless.h"
 #include "common/wireless/timing.h"
 #include "common/config.h"
@@ -50,8 +51,7 @@ extern uint8_t logo_play_point;
 extern uint8_t logo_play_cnt;
 extern uint32_t logo_play_timer;
 
-RGB  side_leds[SIDE_LED_NUM] = {0};
-void side_ws2812_setleds(RGB *ledarray, uint16_t leds);
+RGB side_leds[SIDE_LED_NUM] = {0};
 void rgb_matrix_update_pwm_buffers(void);
 void logo_led_loop(void);
 
@@ -71,7 +71,7 @@ void side_rgb_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
 
  */
 void side_rgb_refresh(void) {
-    side_ws2812_setleds(side_leds, SIDE_LED_NUM);
+    side_ws2812_setleds(side_leds);
 }
 
 /**
@@ -537,6 +537,7 @@ void device_reset_show(void) {
 
     gpio_write_pin_low(DRIVER_SIDE_CS_PIN);
     gpio_write_pin_low(DRIVER_MATRIX_CS_PIN);
+    side_ws2812_invalidate();
 
     for (int blink_cnt = 0; blink_cnt < 3; blink_cnt++) {
         rgb_matrix_set_color_all(0x10, 0x10, 0x10);
@@ -579,6 +580,7 @@ void rgb_test_show(void) {
     gpio_write_pin_high(DC_BOOST_PIN);
     gpio_set_pin_output(DRIVER_MATRIX_CS_PIN);
     gpio_write_pin_low(DRIVER_MATRIX_CS_PIN);
+    side_ws2812_invalidate();
 
     rgb_matrix_set_color_all(0xFF, 0x00, 0x00);
     for (int i = 0; i < SIDE_LED_NUM; i++)

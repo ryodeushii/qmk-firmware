@@ -9,5 +9,5 @@ SRC += matrix.c
 SLEEP_LED_ENABLE = no
 # RGB driver
 COMMON_VPATH += $(DRIVER_PATH)/led/issi
-SRC += is31fl3733.c # For RGB
+SRC += rgb_matrix_driver.c # Sliced IS31FL3733 flush
 I2C_DRIVER_REQUIRED = yes

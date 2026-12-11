@@ -333,9 +333,14 @@ void keyboard_post_init_nuphy(void) {
     keyboard_post_init_user();
 }
 
+// Stock drivers flush synchronously already.
+__attribute__((weak)) void nuphy_rgb_flush_now(void) {}
+
 #ifdef RGB_MATRIX_SLEEP
 void suspend_power_down_kb(void) {
     rgb_matrix_set_suspend_state(true);
+    // The main loop stops servicing deferred frames while suspended.
+    nuphy_rgb_flush_now();
     suspend_power_down_user();
 }
 

@@ -61,7 +61,7 @@
   },
   "diode_direction": "COL2ROW",
   "rgb_matrix": {
-    "driver": "is31fl3733",
+    "driver": "custom",
     "center_point": [
       70,
       20

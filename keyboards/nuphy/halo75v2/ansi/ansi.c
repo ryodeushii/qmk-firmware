@@ -29,6 +29,7 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include "mcu_pwr.h"
 #include "quantum.h"
 #include "rgb_matrix.h"
+#include "rgb_matrix_driver.h"
 
 #ifdef VIA_ENABLE
 #    include "eeprom.h"
@@ -52,11 +53,14 @@ void keyboard_post_init_kb(void) {
 
 void housekeeping_task_kb(void) {
     housekeeping_task_nuphy();
+    halo75_rgb_flush_task();
     housekeeping_task_user();
 }
 
 bool rgb_matrix_indicators_kb(void) {
     rgb_matrix_indicators_nuphy();
+    // The core flushes this frame on its next task pass; send it in slices.
+    halo75_rgb_defer_next_flush();
     return rgb_matrix_indicators_user();
 }
 

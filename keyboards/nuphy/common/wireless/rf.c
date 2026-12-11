@@ -399,7 +399,13 @@ uint8_t uart_send_cmd(uint8_t cmd, uint8_t wait_ack, uint8_t delayms) {
 void dev_sts_sync(void) {
     static uint8_t link_state_temp = RF_DISCONNECT;
 
-    if (reset_pending || nuphy_rf_reset_in_progress() || timer_elapsed32(status_sync_timer) < 200) return;
+    // On settled USB the reply only supplies battery level and charge state.
+    // Wireless, a pending link change, or a pending host driver switch keep the
+    // fast rate.
+    const bool     usb_idle = dev_info.link_mode == LINK_USB && host_mode == HOST_USB_TYPE && !f_send_channel;
+    const uint32_t interval = usb_idle ? 1000 : 200;
+
+    if (reset_pending || nuphy_rf_reset_in_progress() || timer_elapsed32(status_sync_timer) < interval) return;
     status_sync_timer = timer_read32();
 
     if (f_send_channel) {
@@ -441,7 +447,9 @@ void dev_sts_sync(void) {
         }
     }
 
-    uart_send_cmd(CMD_RF_STS_SYSC, 1, 0);
+    // The reply is parsed by the regular receive poll; waiting for it here
+    // stalled the matrix scan for 1-2 ms on every sync, on USB as well.
+    uart_send_cmd(CMD_RF_STS_SYSC, 0, 0);
 
     /* reset report repeat timer, might reduce repeat keys? */
     rf_reports_delay_repair();

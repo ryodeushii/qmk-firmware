@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "uart.h" // qmk uart.h
 #include "rf_queue.h"
 #include "rf_reset.h"
+#include "ch.h"
 
 enum {
     HOST_USB_TYPE = 0,
@@ -399,13 +400,7 @@ uint8_t uart_send_cmd(uint8_t cmd, uint8_t wait_ack, uint8_t delayms) {
 void dev_sts_sync(void) {
     static uint8_t link_state_temp = RF_DISCONNECT;
 
-    // On settled USB the reply only supplies battery level and charge state.
-    // Wireless, a pending link change, or a pending host driver switch keep the
-    // fast rate.
-    const bool     usb_idle = dev_info.link_mode == LINK_USB && host_mode == HOST_USB_TYPE && !f_send_channel;
-    const uint32_t interval = usb_idle ? 1000 : 200;
-
-    if (reset_pending || nuphy_rf_reset_in_progress() || timer_elapsed32(status_sync_timer) < interval) return;
+    if (reset_pending || nuphy_rf_reset_in_progress() || timer_elapsed32(status_sync_timer) < 200) return;
     status_sync_timer = timer_read32();
 
     if (f_send_channel) {
@@ -462,6 +457,36 @@ void dev_sts_sync(void) {
     }
 }
 
+// The wake pin stays low while a frame clocks out, then the module needs 200 us
+// before the next frame. Neither wait blocks the caller: a virtual timer raises
+// the pin, and the next send waits only for what is left of the guard.
+#define TX_GUARD_US 200
+
+static virtual_timer_t wake_release_timer;
+static systime_t       tx_free_at;
+static bool            tx_started;
+
+static void release_wake_pin(virtual_timer_t *timer, void *arg) {
+    (void)timer;
+    (void)arg;
+    gpio_write_pin_high(NRF_WAKEUP_PIN);
+}
+
+// Wait until the previous frame's pin release and guard time have passed.
+static void uart_tx_settle(void) {
+    if (!tx_started) return;
+
+    const sysinterval_t left = chTimeDiffX(chVTGetSystemTimeX(), tx_free_at);
+    if (left <= TIME_MS2I(10)) { // Larger means tx_free_at is already in the past.
+        wait_us(TIME_I2US(left));
+    }
+    if (chVTIsArmed(&wake_release_timer)) {
+        chVTReset(&wake_release_timer);
+        gpio_write_pin_high(NRF_WAKEUP_PIN);
+        wait_us(TX_GUARD_US);
+    }
+}
+
 /**
  * @brief Uart send bytes.
  * @param Buffer data buf
@@ -473,12 +498,16 @@ void uart_send_bytes(uint8_t *Buffer, uint32_t Length) {
     if (timer_elapsed32(Usart_Mgr.TXLastCmdTm) < 1) {
         wait_ms(1);
     }
+    uart_tx_settle();
+
+    const uint32_t hold_us = 50 + Length * 30;
+
     gpio_write_pin_low(NRF_WAKEUP_PIN);
     wait_us(50);
     uart_transmit(Buffer, Length);
-    wait_us(50 + Length * 30);
-    gpio_write_pin_high(NRF_WAKEUP_PIN);
-    wait_us(200);
+    chVTSet(&wake_release_timer, TIME_US2I(hold_us), release_wake_pin, NULL);
+    tx_free_at            = chTimeAddX(chVTGetSystemTimeX(), TIME_US2I(hold_us + TX_GUARD_US));
+    tx_started            = true;
     Usart_Mgr.TXLastCmdTm = timer_read32();
 }
 
@@ -732,6 +761,8 @@ void nuphy_rf_prepare_wakeup(void) {
 
 void nuphy_rf_request_sleep(bool keep_connection) {
     uart_send_cmd(keep_connection ? CMD_SET_CONFIG : CMD_SLEEP, 5, 5);
+    // The caller reconfigures the wake pin next.
+    uart_tx_settle();
 }
 
 bool nuphy_wireless_link_show_time_elapsed(void) {

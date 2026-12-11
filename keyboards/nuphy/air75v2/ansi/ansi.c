@@ -51,8 +51,8 @@ void keyboard_post_init_kb(void) {
 }
 
 void housekeeping_task_kb(void) {
+    // QMK core calls housekeeping_task_user() itself.
     housekeeping_task_nuphy();
-    housekeeping_task_user();
 }
 
 bool rgb_matrix_indicators_kb(void) {

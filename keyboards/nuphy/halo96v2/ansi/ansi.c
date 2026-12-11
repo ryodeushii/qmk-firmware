@@ -55,7 +55,6 @@ void keyboard_post_init_kb(void) {
 void housekeeping_task_kb(void) {
     housekeeping_task_nuphy();
     is31fl3763_flush_task();
-    housekeeping_task_user();
 }
 
 bool rgb_matrix_indicators_kb(void) {

@@ -547,19 +547,32 @@ void uart_send_report(uint8_t report_type, const uint8_t *report_buf, uint8_t re
 }
 
 /**
- * @brief Uart receives data and processes it after completion,.
+ * @brief Uart receives data and processes it after completion.
+ * @param may_block wait for the rest of a frame here; otherwise return and
+ *                  read it on a later call, once the same time has passed.
  */
-void uart_receive_pro(void) {
-    static bool     rcv_start = false;
-    static uint32_t rcv_timer = 0;
+static void rf_uart_receive(bool may_block) {
+    static bool      rcv_start = false;
+    static uint32_t  rcv_timer = 0;
+    static bool      rcv_seen  = false;
+    static systime_t rcv_seen_at;
 
     // Process at most once every ms between last iteration/transaction sent.
     if (timer_elapsed32(Usart_Mgr.TXLastCmdTm) < 1 || timer_elapsed32(rcv_timer) < 1) return;
 
-    // If there's any data, wait a bit first then process it all.
-    // If you don't do this, you may lose sync, and crash the board.
+    // If there's any data, give the rest of the frame 200 us to arrive, then
+    // process it all. If you don't do this, you may lose sync, and crash the board.
     if (uart_available()) {
-        wait_us(200);
+        if (may_block) {
+            wait_us(200);
+        } else if (!rcv_seen) {
+            rcv_seen    = true;
+            rcv_seen_at = chVTGetSystemTimeX();
+            return;
+        } else if (chTimeDiffX(rcv_seen_at, chVTGetSystemTimeX()) < TIME_US2I(200)) {
+            return;
+        }
+        rcv_seen = false;
         // Receiving serial data from RF module
         while (uart_available()) {
             uint8_t byte = uart_read();
@@ -583,6 +596,10 @@ void uart_receive_pro(void) {
         }
     }
     rcv_timer = timer_read32();
+}
+
+void uart_receive_pro(void) {
+    rf_uart_receive(true);
 }
 
 /**
@@ -705,7 +722,7 @@ void nuphy_rf_poll(void) {
         dfu_pending = false;
         if (dev_info.link_mode == LINK_USB) nuphy_rf_enter_dfu();
     }
-    uart_receive_pro();
+    rf_uart_receive(false);
 }
 
 void nuphy_rf_enter_dfu(void) {

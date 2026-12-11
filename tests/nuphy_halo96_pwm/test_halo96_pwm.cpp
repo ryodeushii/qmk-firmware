@@ -73,6 +73,30 @@ TEST_F(Halo96Pwm, OnlyChangedDriverIsWrittenAndRepeatedColorsAreSkipped) {
     EXPECT_EQ(pwm_writes[0].count, 0u);
 }
 
+TEST_F(Halo96Pwm, DeferredFlushSendsOneBlockPerTaskPassAndFlushNowDrainsTheRest) {
+    is31fl3763_set_color(0, 0, 30, 0);
+    is31fl3763_set_color(1, 0, 0, 45);
+    is31fl3763_defer_next_flush();
+    is31fl3763_flush();
+    EXPECT_EQ(pwm_writes[0].count, 0u);
+    EXPECT_EQ(pwm_writes[1].count, 0u);
+
+    is31fl3763_flush_task();
+    EXPECT_EQ(pwm_writes[0].count, 1u);
+    EXPECT_EQ(pwm_writes[0].green, 30);
+    EXPECT_EQ(pwm_writes[1].count, 0u);
+
+    is31fl3763_flush_now();
+    EXPECT_EQ(pwm_writes[0].count, 1u);
+    EXPECT_EQ(pwm_writes[1].count, 1u);
+    EXPECT_EQ(pwm_writes[1].blue, 45);
+
+    // The deferral applies to one flush only.
+    is31fl3763_set_color(0, 0, 31, 0);
+    is31fl3763_flush();
+    EXPECT_EQ(pwm_writes[0].count, 2u);
+}
+
 TEST_F(Halo96Pwm, ReinitializingOneDriverResendsItsUnchangedColor) {
     is31fl3763_set_color(1, 0, 0, 45);
     is31fl3763_flush();

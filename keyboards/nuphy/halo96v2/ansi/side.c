@@ -31,6 +31,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define SIDE_NEW 2
 #define SIDE_BREATH 3
 #define SIDE_STATIC 4
+#define SIDE_RAINBOW_WAVE EFFECT_RAINBOW_WAVE
+#define SIDE_MODE_COUNT (SIDE_RAINBOW_WAVE + 1)
 
 #define AMBIENT_MODE_1 0
 #define AMBIENT_MODE_2 1
@@ -43,8 +45,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define LIGHT_COLOR_MAX 8
 #define LIGHT_SPEED_MAX 4
 
-static const uint8_t side_speed_table[SIDE_STATIC + 1][5] = {
-    [SIDE_WAVE] = {6, 14, 20, 25, 40}, [SIDE_MIX] = {10, 20, 25, 30, 45}, [SIDE_NEW] = {30, 50, 60, 70, 100}, [SIDE_BREATH] = {10, 20, 25, 30, 45}, [SIDE_STATIC] = {10, 20, 25, 30, 45},
+static const uint8_t side_speed_table[SIDE_MODE_COUNT][5] = {
+    [SIDE_WAVE] = {6, 14, 20, 25, 40}, [SIDE_MIX] = {10, 20, 25, 30, 45}, [SIDE_NEW] = {30, 50, 60, 70, 100}, [SIDE_BREATH] = {10, 20, 25, 30, 45}, [SIDE_STATIC] = {10, 20, 25, 30, 45}, [SIDE_RAINBOW_WAVE] = {6, 14, 20, 25, 40},
 };
 
 #define SIDE_BLINK_LIGHT 128
@@ -285,6 +287,10 @@ void side_color_control(uint8_t dir) {
         return;
     }
 
+    if (keyboard_config.lights.side_mode == SIDE_RAINBOW_WAVE) {
+        return;
+    }
+
     if (dir) {
         keyboard_config.lights.side_color++;
         if (keyboard_config.lights.side_color >= light_color_max) {
@@ -314,7 +320,7 @@ void           side_mode_control(uint8_t dir) {
 #endif
     if (dir) {
         keyboard_config.lights.side_mode++;
-        if (keyboard_config.lights.side_mode > SIDE_STATIC) {
+        if (keyboard_config.lights.side_mode >= SIDE_MODE_COUNT) {
             keyboard_config.lights.side_mode = 0;
         }
     } else {
@@ -653,6 +659,26 @@ static void side_spectrum_mode_show(void) {
     }
 }
 
+static void side_rainbow_wave_mode_show(void) {
+    if (!consume_animation_step(keyboard_config.lights.side_mode, keyboard_config.lights.side_speed)) {
+        return;
+    }
+
+    if (side_line == 0) set_all_side_off();
+
+    side_play_point += NUPHY_RAINBOW_PHASE_STEP;
+
+    for (uint8_t i = 0; i < side_line; i++) {
+        rgb_t rgb = nuphy_picker_hsv_rgb(nuphy_rainbow_hue(side_play_point, i, HALO_LED_COUNT), keyboard_config.lights.side_static_color.sat, 255);
+        r_temp    = rgb.r;
+        g_temp    = rgb.g;
+        b_temp    = rgb.b;
+        count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
+
+        set_masked_halo_led_color(i, r_temp, g_temp, b_temp);
+    }
+}
+
 static void side_breathe_mode_show(void) {
     static uint8_t play_point = 0;
 
@@ -724,6 +750,9 @@ static void render_halo_effect(void) {
             break;
         case SIDE_MIX:
             side_spectrum_mode_show();
+            break;
+        case SIDE_RAINBOW_WAVE:
+            side_rainbow_wave_mode_show();
             break;
         case SIDE_BREATH:
             side_breathe_mode_show();

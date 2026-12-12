@@ -36,14 +36,16 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define SIDE_STATIC EFFECT_STATIC
 #define SIDE_BREATH EFFECT_BREATH
 #define SIDE_OFF EFFECT_OFF
+#define SIDE_RAINBOW_WAVE EFFECT_RAINBOW_WAVE
+#define SIDE_MODE_COUNT (SIDE_RAINBOW_WAVE + 1)
 
 #define LIGHT_COLOR_MAX 8
 #define LIGHT_SPEED_MAX 4
 
 #define LOW_BAT_BLINK_PRIOD 500
 
-static const uint8_t side_speed_table[5][5] = {
-    [SIDE_WAVE] = {10, 20, 25, 30, 45}, [SIDE_MIX] = {25, 30, 40, 50, 60}, [SIDE_STATIC] = {50, 50, 50, 50, 50}, [SIDE_BREATH] = {25, 30, 40, 50, 60}, [SIDE_OFF] = {50, 50, 50, 50, 50},
+static const uint8_t side_speed_table[SIDE_MODE_COUNT][5] = {
+    [SIDE_WAVE] = {10, 20, 25, 30, 45}, [SIDE_MIX] = {25, 30, 40, 50, 60}, [SIDE_STATIC] = {50, 50, 50, 50, 50}, [SIDE_BREATH] = {25, 30, 40, 50, 60}, [SIDE_OFF] = {50, 50, 50, 50, 50}, [SIDE_RAINBOW_WAVE] = {10, 20, 25, 30, 45},
 };
 
 static const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1] = NUPHY_SIDE_LEVEL_TABLE;
@@ -162,6 +164,10 @@ static void adjust_speed(uint8_t *speed, uint8_t faster) {
 }
 
 static void adjust_color(uint8_t mode, uint8_t *rgb_mode, uint8_t *color, uint8_t dir) {
+    if (mode == SIDE_RAINBOW_WAVE) {
+        return;
+    }
+
     if (mode == SIDE_WAVE || mode == SIDE_BREATH || mode == SIDE_STATIC) {
         uint8_t delta = dir ? RGB_MATRIX_HUE_STEP : (uint8_t)(-RGB_MATRIX_HUE_STEP);
 
@@ -207,14 +213,14 @@ static void adjust_color(uint8_t mode, uint8_t *rgb_mode, uint8_t *color, uint8_
 static void adjust_mode(uint8_t *mode, uint8_t dir, uint8_t *play_point) {
     if (dir) {
         (*mode)++;
-        if (*mode > SIDE_OFF) {
+        if (*mode >= SIDE_MODE_COUNT) {
             *mode = 0;
         }
     } else {
         if (*mode > 0) {
             (*mode)--;
         } else {
-            *mode = SIDE_OFF;
+            *mode = SIDE_MODE_COUNT - 1;
         }
     }
 
@@ -260,6 +266,25 @@ static void render_wave_segment(const uint8_t *indices, uint8_t count, uint8_t b
         light_point_playing(1, wave_step, WAVE_TAB_LEN, &play_index);
         count_rgb_light(wave_data_tab[play_index]);
 
+        count_rgb_light(side_light_table[brightness]);
+        rgb_matrix_set_color(indices[i], r_temp, g_temp, b_temp);
+    }
+}
+
+static void render_rainbow_wave_segment(const uint8_t *indices, uint8_t count, uint8_t brightness, uint8_t speed, uint8_t *play_point, uint16_t *play_cnt) {
+    if (!consume_animation_step(SIDE_RAINBOW_WAVE, speed, play_cnt)) {
+        return;
+    }
+
+    brightness = clamp_brightness(brightness);
+    *play_point += NUPHY_RAINBOW_PHASE_STEP;
+
+    for (uint8_t i = 0; i < count; i++) {
+        rgb_t rgb = nuphy_picker_hsv_rgb(nuphy_rainbow_hue(*play_point, i, count), keyboard_config.lights.side_static_color.sat, 255);
+
+        r_temp = rgb.r;
+        g_temp = rgb.g;
+        b_temp = rgb.b;
         count_rgb_light(side_light_table[brightness]);
         rgb_matrix_set_color(indices[i], r_temp, g_temp, b_temp);
     }
@@ -334,6 +359,9 @@ static void render_halo_effect(void) {
             break;
         case SIDE_MIX:
             render_mix_segment(power_led_index_tab, HALO_LED_COUNT, keyboard_config.lights.side_brightness, keyboard_config.lights.side_speed, &side_play_point, &side_play_cnt);
+            break;
+        case SIDE_RAINBOW_WAVE:
+            render_rainbow_wave_segment(power_led_index_tab, HALO_LED_COUNT, keyboard_config.lights.side_brightness, keyboard_config.lights.side_speed, &side_play_point, &side_play_cnt);
             break;
         case SIDE_STATIC:
             if (consume_repaint_step(&side_play_cnt)) {

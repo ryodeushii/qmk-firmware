@@ -7,7 +7,10 @@ enum {
     SIDE_STATIC,
     SIDE_BREATH,
     SIDE_OFF,
+    SIDE_RAINBOW_WAVE,
 } side_effects;
+
+#define SIDE_MODE_COUNT (SIDE_RAINBOW_WAVE + 1)
 
 #define LIGHT_COLOR_MAX 8
 // from side_logo.c

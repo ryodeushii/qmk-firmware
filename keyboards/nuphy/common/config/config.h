@@ -276,7 +276,16 @@ enum NonMatrixEffects {
     EFFECT_STATIC,
     EFFECT_BREATH,
     EFFECT_OFF,
+    EFFECT_RAINBOW_WAVE,
 } non_matrix_effects;
+
+// Rainbow wave: the hue spreads once around the wheel across a strip of LEDs
+// and scrolls by this much per animation step.
+#define NUPHY_RAINBOW_PHASE_STEP 2
+
+static inline uint8_t nuphy_rainbow_hue(uint8_t phase, uint8_t index, uint8_t count) {
+    return phase + (uint8_t)(((uint16_t)index << 8) / count);
+}
 
 // Side and ambient brightness levels follow the key matrix steps: level n is
 // n * RGB_MATRIX_VAL_STEP, capped at RGB_MATRIX_MAXIMUM_BRIGHTNESS, so sides

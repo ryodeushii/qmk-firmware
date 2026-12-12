@@ -5,7 +5,7 @@
 #include "side.h"
 #include "timer.h"
 
-extern const uint8_t side_speed_table[5][5];
+extern const uint8_t side_speed_table[SIDE_MODE_COUNT][5];
 extern const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1];
 extern const uint8_t light_value_tab[101];
 extern const uint8_t breathe_data_tab[BREATHE_TAB_LEN];
@@ -60,14 +60,14 @@ void ambient_color_control(uint8_t dir) {
 void ambient_mode_control(uint8_t dir) {
     if (dir) {
         keyboard_config.lights.ambient_mode++;
-        if (keyboard_config.lights.ambient_mode > SIDE_OFF) {
+        if (keyboard_config.lights.ambient_mode >= SIDE_MODE_COUNT) {
             keyboard_config.lights.ambient_mode = 0;
         }
     } else {
         if (keyboard_config.lights.ambient_mode > 0) {
             keyboard_config.lights.ambient_mode--;
         } else {
-            keyboard_config.lights.ambient_mode = SIDE_OFF;
+            keyboard_config.lights.ambient_mode = SIDE_MODE_COUNT - 1;
         }
     }
     logo_play_point = 0;
@@ -134,6 +134,27 @@ static void logo_wave_mode_show(void) {
 
         logo_light_point_playing(1, 12, WAVE_TAB_LEN, &play_index);
         logo_count_rgb_light(wave_data_tab[play_index]);
+
+        logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
+
+        side_rgb_set_color(logo_led_index_tab[i], r_temp, g_temp, b_temp);
+    }
+}
+
+static void logo_rainbow_wave_mode_show(void) {
+    if (logo_play_cnt <= side_speed_table[keyboard_config.lights.ambient_mode][keyboard_config.lights.ambient_speed])
+        return;
+    else
+        logo_play_cnt -= side_speed_table[keyboard_config.lights.ambient_mode][keyboard_config.lights.ambient_speed];
+    if (logo_play_cnt > 20) logo_play_cnt = 0;
+
+    logo_play_point += NUPHY_RAINBOW_PHASE_STEP;
+
+    for (uint8_t i = 0; i < LOGO_LINE; i++) {
+        rgb_t rgb = nuphy_picker_hsv_rgb(nuphy_rainbow_hue(logo_play_point, i, LOGO_LINE), keyboard_config.lights.ambient_static_color.sat, 255);
+        r_temp    = rgb.r;
+        g_temp    = rgb.g;
+        b_temp    = rgb.b;
 
         logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
 
@@ -229,6 +250,9 @@ void logo_led_loop(void) {
             break;
         case SIDE_OFF:
             logo_off_mode_show();
+            break;
+        case SIDE_RAINBOW_WAVE:
+            logo_rainbow_wave_mode_show();
             break;
     }
 }

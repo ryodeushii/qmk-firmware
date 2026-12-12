@@ -53,12 +53,11 @@ void keyboard_post_init_kb(void) {
 
 void housekeeping_task_kb(void) {
     housekeeping_task_nuphy();
-    halo75_rgb_flush_task();
 }
 
 bool rgb_matrix_indicators_kb(void) {
     rgb_matrix_indicators_nuphy();
-    // The core flushes this frame on its next task pass; send it in slices.
+    // The core flushes this frame on its next task pass; send it from the flush thread.
     halo75_rgb_defer_next_flush();
     return rgb_matrix_indicators_user();
 }

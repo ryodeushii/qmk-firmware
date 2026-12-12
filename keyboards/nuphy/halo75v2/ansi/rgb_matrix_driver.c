@@ -10,10 +10,12 @@
 // burst whenever one LED on it changed. The halo LEDs are animated on most
 // frames, so that burst stalls the matrix scan for milliseconds. This driver
 // sends the same register data, but only the 16-byte blocks that changed, and
-// spreads a rendered frame over several main loop passes.
+// sends a rendered frame from its own thread: an I2C transfer blocks only the
+// thread that makes it, so the main loop keeps scanning while the bytes go out.
 
 #include "rgb_matrix_driver.h"
 
+#include <ch.h>
 #include <string.h>
 
 #include "i2c_master.h"
@@ -40,11 +42,10 @@
 #    define IS31FL3733_GLOBAL_CURRENT 0xFF
 #endif
 
-// I2C transfers allowed per main loop pass while a deferred frame drains.
-// A page select counts as one. Two transfers block for about 0.4 ms at 1 MHz.
-#ifndef HALO75_RGB_FLUSH_TRANSFERS_PER_PASS
-#    define HALO75_RGB_FLUSH_TRANSFERS_PER_PASS 2
-#endif
+// Stack of the flush thread, on top of the RTOS's own per-thread overhead.
+// Normal sends were measured to leave 112 bytes of a 256-byte stack unused;
+// the extra covers the I2C error path, which that measurement did not reach.
+#define FLUSH_THREAD_STACK_SIZE 384
 
 _Static_assert(IS31FL3733_DRIVER_COUNT == 2, "Halo75 V2 has two IS31FL3733 chips");
 
@@ -53,16 +54,32 @@ static const uint8_t i2c_addresses[IS31FL3733_DRIVER_COUNT] = {
     IS31FL3733_I2C_ADDRESS_2,
 };
 
+// pwm_buffer is what the main thread draws into. The lighting code repaints
+// LEDs and then draws indicators over them, so between flushes it can hold a
+// state that must never reach the LEDs. queued_buffer holds the blocks as they
+// were at the last flush, and is the only data that goes on the bus.
 static uint8_t pwm_buffer[IS31FL3733_DRIVER_COUNT][PWM_REGISTER_COUNT];
+static uint8_t queued_buffer[IS31FL3733_DRIVER_COUNT][PWM_REGISTER_COUNT];
 
 // One bit per 16-byte PWM block.
 // dirty: changed since the last flush. pending: flushed, not yet on the bus.
+// The main thread owns pwm_buffer and dirty_blocks. The send queue
+// (queued_buffer, pending_blocks, page_pending) is shared with the flush
+// thread and only written inside a system lock.
 static uint16_t dirty_blocks[IS31FL3733_DRIVER_COUNT];
 static uint16_t pending_blocks[IS31FL3733_DRIVER_COUNT];
 // The PWM page is selected again before the first block of every flush, as the
 // stock driver does, so a chip left on another page cannot take PWM data.
 static bool page_pending[IS31FL3733_DRIVER_COUNT];
 static bool defer_next_flush;
+
+// Held for every transfer and for a whole chip init, so the main thread and the
+// flush thread never interleave on the bus. Whoever holds it knows that no
+// other transfer is in flight.
+static MUTEX_DECL(bus_mutex);
+static BSEMAPHORE_DECL(queue_signal, true);
+static THD_WORKING_AREA(flush_thread_area, FLUSH_THREAD_STACK_SIZE);
+static THD_FUNCTION(flush_thread, arg);
 
 static void write_register(uint8_t index, uint8_t reg, uint8_t data) {
     i2c_write_register(i2c_addresses[index] << 1, reg, &data, 1, IS31FL3733_I2C_TIMEOUT);
@@ -114,15 +131,29 @@ static void init_drivers(void) {
 
     i2c_init();
 
+    chMtxLock(&bus_mutex);
     for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT; i++) {
         init_chip(i, led_control[i]);
 
         // The chip PWM registers are now zero; the buffered colors are kept.
-        dirty_blocks[i]   = ALL_PWM_BLOCKS;
+        dirty_blocks[i] = ALL_PWM_BLOCKS;
+        chSysLock();
         pending_blocks[i] = 0;
         page_pending[i]   = false;
+        chSysUnlock();
     }
+    chMtxUnlock(&bus_mutex);
     defer_next_flush = false;
+
+    // init runs again on wake; the thread is created once.
+    static bool flush_thread_started;
+    if (!flush_thread_started) {
+        flush_thread_started = true;
+        // Above the main thread, which never sleeps: the flush thread must run
+        // as soon as a transfer completes, and it gives the CPU back while the
+        // next one is on the bus.
+        chThdCreateStatic(flush_thread_area, sizeof(flush_thread_area), NORMALPRIO + 1, flush_thread, NULL);
+    }
 }
 
 static void set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
@@ -150,61 +181,97 @@ static void set_color_all(uint8_t red, uint8_t green, uint8_t blue) {
     }
 }
 
-// Move changed blocks to the send queue. Blocks still queued from an earlier
-// frame stay queued and will carry the newest data.
+// Copy changed blocks to the send queue. A block still queued from an earlier
+// frame is overwritten and goes out once, with the newest data. Each block is
+// copied and queued in one short system lock, so the flush thread never sees
+// part of one.
 static void queue_dirty_blocks(void) {
     for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT; i++) {
-        if (dirty_blocks[i]) {
-            pending_blocks[i] |= dirty_blocks[i];
-            dirty_blocks[i] = 0;
+        uint16_t dirty = dirty_blocks[i];
+
+        dirty_blocks[i] = 0;
+        while (dirty) {
+            const uint8_t block = __builtin_ctz(dirty);
+            const uint8_t reg   = block * PWM_BLOCK_SIZE;
+
+            dirty &= ~(1U << block);
+            chSysLock();
+            memcpy(&queued_buffer[i][reg], &pwm_buffer[i][reg], PWM_BLOCK_SIZE);
+            pending_blocks[i] |= 1U << block;
             page_pending[i] = true;
+            chSysUnlock();
         }
     }
 }
 
-// Send up to `budget` transfers of the queue. Returns the unused budget.
-static uint8_t send_pending(uint8_t budget) {
-    for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT && budget; i++) {
-        if (!pending_blocks[i]) {
+// Take one transfer off the queue and send it: a page select or one PWM block.
+// Returns false when the queue was empty; at that point nothing is in flight
+// either, because the bus mutex was free.
+//
+// The block is copied out of queued_buffer in the same lock that takes it off
+// the queue, so a newer frame queued during the transfer cannot change it.
+static bool send_next(void) {
+    bool sent = false;
+
+    chMtxLock(&bus_mutex);
+    for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT && !sent; i++) {
+        uint8_t block = 0;
+        uint8_t data[PWM_BLOCK_SIZE];
+
+        chSysLock();
+        const uint16_t pending = pending_blocks[i];
+        const bool     page    = pending && page_pending[i];
+        if (page) {
+            page_pending[i] = false;
+        } else if (pending) {
+            block             = __builtin_ctz(pending);
+            pending_blocks[i] = pending & ~(1U << block);
+            memcpy(data, &queued_buffer[i][block * PWM_BLOCK_SIZE], PWM_BLOCK_SIZE);
+        }
+        chSysUnlock();
+
+        if (!pending) {
             continue;
         }
-
-        if (page_pending[i]) {
+        if (page) {
             select_page(i, IS31FL3733_COMMAND_PWM);
-            page_pending[i] = false;
-            budget--;
+        } else {
+            const uint8_t reg = block * PWM_BLOCK_SIZE;
+            i2c_write_register(i2c_addresses[i] << 1, reg, data, PWM_BLOCK_SIZE, IS31FL3733_I2C_TIMEOUT);
         }
+        sent = true;
+    }
+    chMtxUnlock(&bus_mutex);
 
-        while (pending_blocks[i] && budget) {
-            const uint8_t block = __builtin_ctz(pending_blocks[i]);
-            const uint8_t reg   = block * PWM_BLOCK_SIZE;
+    return sent;
+}
 
-            pending_blocks[i] &= ~(1U << block);
-            i2c_write_register(i2c_addresses[i] << 1, reg, &pwm_buffer[i][reg], PWM_BLOCK_SIZE, IS31FL3733_I2C_TIMEOUT);
-            budget--;
+static THD_FUNCTION(flush_thread, arg) {
+    (void)arg;
+
+    while (true) {
+        chBSemWait(&queue_signal);
+        while (send_next()) {
         }
     }
-    return budget;
 }
 
 void halo75_rgb_defer_next_flush(void) {
     defer_next_flush = true;
 }
 
-void halo75_rgb_flush_task(void) {
-    send_pending(HALO75_RGB_FLUSH_TRANSFERS_PER_PASS);
-}
-
 void nuphy_rgb_flush_now(void) {
     defer_next_flush = false;
     queue_dirty_blocks();
-    send_pending(UINT8_MAX);
+    while (send_next()) {
+    }
 }
 
 static void flush(void) {
     if (defer_next_flush) {
         defer_next_flush = false;
         queue_dirty_blocks();
+        chBSemSignal(&queue_signal);
         return;
     }
     nuphy_rgb_flush_now();

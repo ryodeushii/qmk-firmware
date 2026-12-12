@@ -27,6 +27,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "../config.h"
 #include "../wireless.h"
 #include "../wireless/rf_driver.h"
+#include "../keyboard.h"
 
 #ifdef WS2812_SIDE_REFRESH
 #    include "../lighting/ws2812-side-driver.h"
@@ -292,6 +293,10 @@ void exit_light_sleep(void) {
 }
 
 void led_pwr_sleep_handle(void) {
+    // A driver that sends frames in the background must be idle before the LED
+    // rail is cut and the MCU stops its clocks.
+    nuphy_rgb_flush_now();
+
     rgb_led_powered_off  = false;
     side_led_powered_off = false;
 

@@ -702,6 +702,20 @@ static void side_static_mode_show(void) {
     }
 }
 
+// Static and off have no animation step, so they used to repaint all halo LEDs
+// on every main loop pass. The repaint only has to restore LEDs an indicator
+// drew over, and frames reach the LEDs every 25 ms.
+#define HALO_REPAINT_INTERVAL_MS 20
+
+static bool consume_repaint_step(void) {
+    if (side_play_cnt < HALO_REPAINT_INTERVAL_MS) {
+        return false;
+    }
+
+    side_play_cnt = 0;
+    return true;
+}
+
 static void render_halo_effect(void) {
     switch (keyboard_config.lights.side_mode) {
         case SIDE_WAVE:
@@ -717,10 +731,14 @@ static void render_halo_effect(void) {
             side_breathe_mode_show();
             break;
         case SIDE_STATIC:
-            side_static_mode_show();
+            if (consume_repaint_step()) {
+                side_static_mode_show();
+            }
             break;
         default:
-            set_all_side_off();
+            if (consume_repaint_step()) {
+                set_all_side_off();
+            }
             break;
     }
 }

@@ -395,7 +395,7 @@ void ambient_color_control(uint8_t dir) {
 }
 
 void side_rgb_refresh(void) {
-    is31fl3763_flush_now();
+    rgb_matrix_update_pwm_buffers();
 }
 
 /**
@@ -899,6 +899,7 @@ void bat_led_show(void) {
 /**
  * @brief  device_reset_show.
  */
+void rgb_matrix_update_pwm_buffers(void);
 void device_reset_show(void) {
     gpio_write_pin_high(DC_BOOST_PIN);
     gpio_write_pin_high(RGB_DRIVER_SDB1);
@@ -907,16 +908,16 @@ void device_reset_show(void) {
 
     for (int blink_cnt = 0; blink_cnt < 3; blink_cnt++) {
         rgb_matrix_set_color_all(0xFF, 0xFF, 0xFF);
-        is31fl3763_flush_now();
+        rgb_matrix_update_pwm_buffers();
         // Keep both writes in each phase of the factory reset display.
         is31fl3763_invalidate_pwm();
-        is31fl3763_flush_now();
+        rgb_matrix_update_pwm_buffers();
         wait_ms(200);
 
         rgb_matrix_set_color_all(0x00, 0x00, 0x00);
-        is31fl3763_flush_now();
+        rgb_matrix_update_pwm_buffers();
         is31fl3763_invalidate_pwm();
-        is31fl3763_flush_now();
+        rgb_matrix_update_pwm_buffers();
         wait_ms(200);
     }
 }
@@ -939,13 +940,13 @@ void rgb_test_show(void) {
     gpio_write_pin_high(RGB_DRIVER_SDB2);
     is31fl3763_invalidate_pwm();
     rgb_matrix_set_color_all(0xFF, 0x00, 0x00);
-    is31fl3763_flush_now();
+    rgb_matrix_update_pwm_buffers();
     wait_ms(1000);
     rgb_matrix_set_color_all(0x00, 0xFF, 0x00);
-    is31fl3763_flush_now();
+    rgb_matrix_update_pwm_buffers();
     wait_ms(1000);
     rgb_matrix_set_color_all(0x00, 0x00, 0xFF);
-    is31fl3763_flush_now();
+    rgb_matrix_update_pwm_buffers();
     wait_ms(1000);
 }
 

@@ -44,20 +44,15 @@ void is31fl3763_set_color_all(uint8_t red, uint8_t green, uint8_t blue);
 
 void is31fl3763_set_led_control_register(uint8_t index, bool red, bool green, bool blue);
 
+// This should not be called from an interrupt
+// (eg. from a timer interrupt).
+// Call this while idle (in between matrix scans).
+// If the buffer is dirty, it will update the driver with the buffer.
+void is31fl3763_update_pwm_buffers(uint8_t index);
 void is31fl3763_update_led_control_registers(uint8_t index);
 
-// Mark every PWM block changed, so the next flush rewrites the whole chip.
 void is31fl3763_invalidate_pwm(void);
-
-// Send changed PWM blocks. None of these may be called from an interrupt.
-// flush: all of them now, unless a deferral was requested.
-// defer_next_flush: the next flush only queues its blocks for flush_task.
-// flush_task: send a bounded part of the queue; call once per main loop pass.
-// flush_now: send everything changed or queued before returning.
 void is31fl3763_flush(void);
-void is31fl3763_defer_next_flush(void);
-void is31fl3763_flush_task(void);
-void is31fl3763_flush_now(void);
 
 #define PUR_0R 0x00   // No PUR resistor
 #define PUR_05KR 0x02 // 0.5k Ohm resistor in t_NOL

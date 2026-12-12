@@ -29,7 +29,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "../wireless/rf_driver.h"
 
 #ifdef WS2812_SIDE_REFRESH
-#    include "../lighting/ws2812-side-driver.h"
+#    include "../drivers/ws2812-side-driver.h"
 #endif
 #include "../keyboard.h"
 

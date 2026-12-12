@@ -24,6 +24,7 @@
 
 #include "common/keyboard.h"
 #include "i2c_master.h"
+#include "rgb_matrix_drivers.h"
 #include "wait.h"
 
 #define ISSI_ADDR_DEFAULT 0x6C
@@ -387,3 +388,10 @@ void is31fl3763_flush(void) {
         chBSemSignal(&frame_ready);
     }
 }
+
+const rgb_matrix_driver_t rgb_matrix_driver = {
+    .init          = is31fl3763_init_drivers,
+    .flush         = is31fl3763_flush,
+    .set_color     = is31fl3763_set_color,
+    .set_color_all = is31fl3763_set_color_all,
+};

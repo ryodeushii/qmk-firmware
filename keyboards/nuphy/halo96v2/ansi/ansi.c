@@ -24,7 +24,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "common/wireless.h"
 #include "config.h"
 #include "host.h"
-#include "is31fl3763.h"
+#include "common/drivers/is31fl3763.h"
 #include "keyboard.h"
 #include "mcu_pwr.h"
 #include "quantum.h"

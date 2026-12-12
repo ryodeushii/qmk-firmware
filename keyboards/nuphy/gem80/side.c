@@ -9,7 +9,7 @@
 #include "side.h"
 #include "common/lighting/battery.h"
 #include "common/lighting/side_table.h"
-#include "common/lighting/ws2812-side-driver.h"
+#include "common/drivers/ws2812-side-driver.h"
 #include "common/wireless.h"
 #include "common/wireless/timing.h"
 #include "common/config.h"

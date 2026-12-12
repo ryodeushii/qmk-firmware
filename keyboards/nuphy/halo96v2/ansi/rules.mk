@@ -1,6 +1,6 @@
 SRC += side.c
 
-SRC += rgb_matrix_driver.c is31fl3763.c
+SRC += common/drivers/is31fl3763.c # frames sent from a driver thread
 
 UART_DRIVER_REQUIRED = yes
 

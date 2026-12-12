@@ -54,7 +54,7 @@
 // for the same calls; the rest covers the I2C error path.
 #define FLUSH_THREAD_STACK_SIZE 320
 
-_Static_assert(IS31FL3733_DRIVER_COUNT == 2, "Halo75 V2 has two IS31FL3733 chips");
+_Static_assert(IS31FL3733_DRIVER_COUNT == 2, "i2c_addresses lists two IS31FL3733 chips");
 
 static const uint8_t i2c_addresses[IS31FL3733_DRIVER_COUNT] = {
     IS31FL3733_I2C_ADDRESS_1,

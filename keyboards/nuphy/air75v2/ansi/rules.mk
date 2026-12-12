@@ -1,4 +1,4 @@
-SRC += common/lighting/ws2812-side-driver.c
+SRC += common/drivers/ws2812-side-driver.c
 SRC += side.c side_logo.c
 
 UART_DRIVER_REQUIRED = yes

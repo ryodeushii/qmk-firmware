@@ -22,7 +22,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "common/wireless/timing.h"
 #include "config.h"
 #include "host.h"
-#include "is31fl3763.h"
+#include "common/drivers/is31fl3763.h"
 #include "rgb_matrix.h"
 #include "side.h"
 #include "timer.h"

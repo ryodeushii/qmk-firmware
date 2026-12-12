@@ -458,32 +458,46 @@ void dev_sts_sync(void) {
 }
 
 // The wake pin stays low while a frame clocks out, then the module needs 200 us
-// before the next frame. Neither wait blocks the caller: a virtual timer raises
-// the pin, and the next send waits only for what is left of the guard.
+// with the pin high before the next frame. Neither wait blocks the caller: a
+// virtual timer raises the pin, and the next send waits only for what is left
+// of the guard.
+//
+// The guard counts from the moment the pin actually went high. The timer can
+// fire late, for example while the side LED bit-bang holds interrupts off, so a
+// deadline computed when the frame was sent could let the next frame start
+// with the pin barely high.
 #define TX_GUARD_US 200
 
 static virtual_timer_t wake_release_timer;
-static systime_t       tx_free_at;
-static bool            tx_started;
+static volatile systime_t wake_released_at;
+static bool               tx_started;
 
 static void release_wake_pin(virtual_timer_t *timer, void *arg) {
     (void)timer;
     (void)arg;
     gpio_write_pin_high(NRF_WAKEUP_PIN);
+    wake_released_at = chVTGetSystemTimeX();
 }
 
 // Wait until the previous frame's pin release and guard time have passed.
 static void uart_tx_settle(void) {
     if (!tx_started) return;
 
-    const sysinterval_t left = chTimeDiffX(chVTGetSystemTimeX(), tx_free_at);
-    if (left <= TIME_MS2I(10)) { // Larger means tx_free_at is already in the past.
-        wait_us(TIME_I2US(left));
+    // The previous frame may still be clocking out; its timer releases the pin
+    // when the hold time is over. A frame holds the pin for at most a few ms.
+    const systime_t wait_start = chVTGetSystemTimeX();
+    while (chVTIsArmed(&wake_release_timer)) {
+        if (chTimeDiffX(wait_start, chVTGetSystemTimeX()) > TIME_MS2I(10)) {
+            chVTReset(&wake_release_timer);
+            gpio_write_pin_high(NRF_WAKEUP_PIN);
+            wake_released_at = chVTGetSystemTimeX();
+            break;
+        }
     }
-    if (chVTIsArmed(&wake_release_timer)) {
-        chVTReset(&wake_release_timer);
-        gpio_write_pin_high(NRF_WAKEUP_PIN);
-        wait_us(TX_GUARD_US);
+
+    const sysinterval_t high_for = chTimeDiffX(wake_released_at, chVTGetSystemTimeX());
+    if (high_for < TIME_US2I(TX_GUARD_US)) {
+        wait_us(TIME_I2US(TIME_US2I(TX_GUARD_US) - high_for));
     }
 }
 
@@ -506,7 +520,6 @@ void uart_send_bytes(uint8_t *Buffer, uint32_t Length) {
     wait_us(50);
     uart_transmit(Buffer, Length);
     chVTSet(&wake_release_timer, TIME_US2I(hold_us), release_wake_pin, NULL);
-    tx_free_at            = chTimeAddX(chVTGetSystemTimeX(), TIME_US2I(hold_us + TX_GUARD_US));
     tx_started            = true;
     Usart_Mgr.TXLastCmdTm = timer_read32();
 }

@@ -19,6 +19,8 @@
 
 #include "is31fl3763.h"
 
+#include <string.h>
+
 #include "i2c_master.h"
 #include "wait.h"
 
@@ -75,6 +77,11 @@ uint8_t g_twi_transfer_buffer[20];
 uint8_t g_pwm_buffer[DRIVER_COUNT][328];
 bool    g_pwm_buffer_update_required[DRIVER_COUNT] = {false};
 
+// Copy of what each chip last received, so unchanged 18-byte blocks are skipped.
+// Invalid after init or invalidation, when the chip's PWM registers are unknown.
+static uint8_t g_pwm_sent[DRIVER_COUNT][328];
+static bool    g_pwm_sent_valid[DRIVER_COUNT] = {false};
+
 uint8_t g_led_control_registers[DRIVER_COUNT][24]             = {0};
 bool    g_led_control_registers_update_required[DRIVER_COUNT] = {false};
 
@@ -95,29 +102,39 @@ uint8_t PWM_H_Tab[14][12] = {
     {0X7F, 0X80, 0X82, 0X83, 0X85, 0X86, 0X88, 0X89, 0X8B, 0X8C, 0X8E, 0X8F}, {0x91, 0x92, 0x94, 0x95, 0x97, 0x98, 0x9A, 0x9B, 0X9D, 0X9E, 0XA0, 0XA1}, {0XA3, 0XA4, 0XA6, 0XA7, 0XA9, 0XAA, 0XAC, 0XAD, 0XAF, 0XB0, 0XB2, 0XB3}, {0XB5, 0XB6, 0XB8, 0XB9, 0XBB, 0XBC, 0XBE, 0XBF, 0XC1, 0XC2, 0XC4, 0XC5}, {0XC7, 0XC8, 0XCA, 0XCB, 0XCD, 0XCE, 0XD0, 0XD1, 0XD3, 0XD4, 0XD6, 0XD7}, {0XD9, 0XDA, 0XDC, 0XDD, 0XDF, 0XE0, 0XE2, 0XE3, 0XE5, 0XE6, 0XE8, 0XE9}, {0XEB, 0XEC, 0XEE, 0XEF, 0XF1, 0XF2, 0XF4, 0XF5, 0XF7, 0XF8, 0XFA, 0XFB},
 };
 
-void is31fl3763_write_pwm_buffer(uint8_t index) {
-    uint16_t addr_sart = 0;
+// Sends the changed 18-byte blocks of one page. The selected page stays until
+// the command register is written again, so it is selected once, and only when
+// the page has a changed block. Returns whether anything was sent.
+static bool write_changed_blocks(uint8_t index, uint8_t page, uint16_t offset, uint8_t blocks) {
+    bool page_selected = false;
 
-    for (int i = 0; i < 18; i += 1) {
-        if (i >= 14) {
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER, ISSI_PAGE_PWM_CONTROL);
+    for (uint16_t reg = 0; reg < blocks * 18; reg += 18) {
+        uint8_t *data = &g_pwm_buffer[index][offset + reg];
+        uint8_t *sent = &g_pwm_sent[index][offset + reg];
 
-            addr_sart = ((i - 14) * 18);
-
-            i2c_write_register(i2c_addresses[index] << 1, addr_sart, &g_pwm_buffer[index][(addr_sart | 0X100)], 18, ISSI_TIMEOUT);
-
-        } else {
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER, ISSI_PAGE_PWM);
-
-            addr_sart = (i * 18);
-
-            i2c_write_register(i2c_addresses[index] << 1, addr_sart, &g_pwm_buffer[index][addr_sart], 18, ISSI_TIMEOUT);
+        if (g_pwm_sent_valid[index] && memcmp(data, sent, 18) == 0) {
+            continue;
         }
+        if (!page_selected) {
+            is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
+            is31fl3763_write_register(index, ISSI_COMMANDREGISTER, page);
+            page_selected = true;
+        }
+        i2c_write_register(i2c_addresses[index] << 1, reg, data, 18, ISSI_TIMEOUT);
+        memcpy(sent, data, 18);
     }
 
-    is31fl3763_write_register(index, 0xFD, 0x00);
+    return page_selected;
+}
+
+void is31fl3763_write_pwm_buffer(uint8_t index) {
+    bool sent = write_changed_blocks(index, ISSI_PAGE_PWM, 0, 14);
+    sent |= write_changed_blocks(index, ISSI_PAGE_PWM_CONTROL, 0x100, 4);
+    g_pwm_sent_valid[index] = true;
+
+    if (sent) {
+        is31fl3763_write_register(index, 0xFD, 0x00);
+    }
 }
 
 void is31fl3763_init_drivers(void) {
@@ -173,6 +190,7 @@ void is31fl3763_init(uint8_t index) {
     wait_ms(10);
     // Initialization cleared hardware PWM, but the buffered colors are retained.
     g_pwm_buffer_update_required[index] = true;
+    g_pwm_sent_valid[index]             = false;
 }
 
 void is31fl3763_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
@@ -231,9 +249,6 @@ void is31fl3763_set_led_control_register(uint8_t index, bool red, bool green, bo
 
 void is31fl3763_update_pwm_buffers(uint8_t index) {
     if (g_pwm_buffer_update_required[index]) {
-        is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
-        is31fl3763_write_register(index, ISSI_COMMANDREGISTER, ISSI_PAGE_PWM);
-
         is31fl3763_write_pwm_buffer(index);
 
         g_pwm_buffer_update_required[index] = false;
@@ -254,6 +269,7 @@ void is31fl3763_update_led_control_registers(uint8_t index) {
 void is31fl3763_invalidate_pwm(void) {
     for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
         g_pwm_buffer_update_required[i] = true;
+        g_pwm_sent_valid[i]             = false;
     }
 }
 

@@ -292,6 +292,11 @@ void exit_light_sleep(void) {
 }
 
 void led_pwr_sleep_handle(void) {
+#ifdef IS31FL3763_I2C_ADDRESS_1
+    // The driver sends frames from its own thread; the bus must be idle
+    // before the LED rail is cut and the MCU stops its clocks.
+    is31fl3763_wait_idle();
+#endif
     rgb_led_powered_off  = false;
     side_led_powered_off = false;
 

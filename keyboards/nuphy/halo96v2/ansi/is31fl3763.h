@@ -44,15 +44,14 @@ void is31fl3763_set_color_all(uint8_t red, uint8_t green, uint8_t blue);
 
 void is31fl3763_set_led_control_register(uint8_t index, bool red, bool green, bool blue);
 
-// This should not be called from an interrupt
-// (eg. from a timer interrupt).
-// Call this while idle (in between matrix scans).
-// If the buffer is dirty, it will update the driver with the buffer.
-void is31fl3763_update_pwm_buffers(uint8_t index);
 void is31fl3763_update_led_control_registers(uint8_t index);
 
 void is31fl3763_invalidate_pwm(void);
+// Hands changed PWM data to the driver thread; returns before it is on the bus.
 void is31fl3763_flush(void);
+// Returns once no frame is being sent. Call before cutting LED power or
+// stopping the MCU.
+void is31fl3763_wait_idle(void);
 
 #define PUR_0R 0x00   // No PUR resistor
 #define PUR_05KR 0x02 // 0.5k Ohm resistor in t_NOL

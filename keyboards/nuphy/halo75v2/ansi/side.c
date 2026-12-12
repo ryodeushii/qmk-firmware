@@ -46,9 +46,7 @@ static const uint8_t side_speed_table[5][5] = {
     [SIDE_WAVE] = {10, 20, 25, 30, 45}, [SIDE_MIX] = {25, 30, 40, 50, 60}, [SIDE_STATIC] = {50, 50, 50, 50, 50}, [SIDE_BREATH] = {25, 30, 40, 50, 60}, [SIDE_OFF] = {50, 50, 50, 50, 50},
 };
 
-static const uint8_t side_light_table[6] = {
-    0, 16, 32, 64, 128, 255,
-};
+static const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1] = NUPHY_SIDE_LEVEL_TABLE;
 
 static const uint8_t side_led_index_tab[SIDE_LED_COUNT] = {
     SIDE_INDEX + 0, SIDE_INDEX + 1, SIDE_INDEX + 2, SIDE_INDEX + 3, SIDE_INDEX + 4,
@@ -111,8 +109,8 @@ static uint8_t clamp_speed(uint8_t speed) {
 }
 
 static uint8_t clamp_brightness(uint8_t brightness) {
-    if (brightness > 5) {
-        return 5;
+    if (brightness > NUPHY_SIDE_LEVEL_MAX) {
+        return NUPHY_SIDE_LEVEL_MAX;
     }
     return brightness;
 }
@@ -133,7 +131,7 @@ static void set_side_led_color(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
 
 static void adjust_brightness(uint8_t *brightness, uint8_t brighten) {
     if (brighten) {
-        if (*brightness == 5) {
+        if (*brightness >= NUPHY_SIDE_LEVEL_MAX) {
             return;
         }
         (*brightness)++;
@@ -305,7 +303,7 @@ static void render_breathe_segment(const uint8_t *indices, uint8_t count, uint8_
 }
 
 static void render_static_segment(const uint8_t *indices, uint8_t count, uint8_t brightness) {
-    rgb_t rgb = nuphy_static_picker_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, brightness);
+    rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
     r_temp = rgb.r;
     g_temp = rgb.g;

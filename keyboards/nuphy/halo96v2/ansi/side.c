@@ -53,9 +53,7 @@ static const uint8_t side_speed_table[SIDE_STATIC + 1][5] = {
 #define AMBIENT_LED_COUNT 40
 #define HALO_LED_COUNT 45
 
-static const uint8_t side_light_table[6] = {
-    0, 16, 32, 64, 128, 255,
-};
+static const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1] = NUPHY_SIDE_LEVEL_TABLE;
 
 #define SIDE_INDEX 99
 
@@ -111,8 +109,8 @@ static uint8_t clamp_speed(uint8_t speed) {
 }
 
 static uint8_t clamp_brightness(uint8_t brightness) {
-    if (brightness > 5) {
-        return 5;
+    if (brightness > NUPHY_SIDE_LEVEL_MAX) {
+        return NUPHY_SIDE_LEVEL_MAX;
     }
     return brightness;
 }
@@ -190,7 +188,7 @@ static void adjust_brightness(uint8_t *brightness, uint8_t brighten) {
     *brightness = clamp_brightness(*brightness);
 
     if (brighten) {
-        if (*brightness < 5) {
+        if (*brightness < NUPHY_SIDE_LEVEL_MAX) {
             (*brightness)++;
         }
     } else if (*brightness > 0) {
@@ -684,7 +682,7 @@ static void side_breathe_mode_show(void) {
 static void side_static_mode_show(void) {
     if (side_line == 0) set_all_side_off();
 
-    rgb_t rgb = nuphy_static_picker_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, keyboard_config.lights.side_brightness);
+    rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
     for (int i = 0; i < side_line; i++) {
         r_temp = rgb.r;

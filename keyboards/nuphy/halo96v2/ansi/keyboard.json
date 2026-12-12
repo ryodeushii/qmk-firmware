@@ -70,7 +70,6 @@
       90,
       20
     ],
-    "val_steps": 64,
     "led_flush_limit": 25,
     "speed_steps": 52,
     "animations": {

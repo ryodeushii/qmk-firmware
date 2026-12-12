@@ -45,7 +45,7 @@ __attribute__((weak)) void via_config_set_value(uint8_t *data) {
             keyboard_config.lights.side_color = *value_data;
             break;
         case id_side_light_brightness:
-            keyboard_config.lights.side_brightness = *value_data;
+            keyboard_config.lights.side_brightness = MIN(*value_data, NUPHY_SIDE_LEVEL_MAX);
             break;
         case id_side_light_static_color:
             keyboard_config.lights.side_static_color.hue = value_data[0];
@@ -62,7 +62,7 @@ __attribute__((weak)) void via_config_set_value(uint8_t *data) {
             keyboard_config.lights.ambient_color = *value_data;
             break;
         case id_ambient_light_brightness:
-            keyboard_config.lights.ambient_brightness = *value_data;
+            keyboard_config.lights.ambient_brightness = MIN(*value_data, NUPHY_SIDE_LEVEL_MAX);
             break;
         case id_ambient_light_static_color:
             keyboard_config.lights.ambient_static_color.hue = value_data[0];

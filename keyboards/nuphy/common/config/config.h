@@ -74,7 +74,7 @@
 #    ifdef DEFAULT_EFFECT_BRIGHTNESS
 #        define DEFAULT_SIDE_BRIGHTNESS DEFAULT_EFFECT_BRIGHTNESS
 #    else
-#        define DEFAULT_SIDE_BRIGHTNESS 4
+#        define DEFAULT_SIDE_BRIGHTNESS 6
 #    endif
 #endif
 
@@ -107,7 +107,7 @@
 #endif
 
 #ifndef DEFAULT_AMBIENT_BRIGHTNESS
-#    define DEFAULT_AMBIENT_BRIGHTNESS 4
+#    define DEFAULT_AMBIENT_BRIGHTNESS 6
 #endif
 
 #ifndef DEFAULT_AMBIENT_SPEED
@@ -165,7 +165,13 @@
 #endif
 
 #ifndef NUPHY_CONFIG_INIT_MAGIC
-#    define NUPHY_CONFIG_INIT_MAGIC 0x46
+#    define NUPHY_CONFIG_INIT_MAGIC 0x47
+#endif
+
+// Same layout as NUPHY_CONFIG_INIT_MAGIC, with side and ambient brightness
+// stored as levels 0-5.
+#ifndef NUPHY_CONFIG_SIX_LEVEL_MAGIC
+#    define NUPHY_CONFIG_SIX_LEVEL_MAGIC 0x46
 #endif
 
 #ifndef NUPHY_CONFIG_LEGACY_MAGIC
@@ -272,7 +278,20 @@ enum NonMatrixEffects {
     EFFECT_OFF,
 } non_matrix_effects;
 
+// Side and ambient brightness levels follow the key matrix steps: level n is
+// n * RGB_MATRIX_VAL_STEP, capped at RGB_MATRIX_MAXIMUM_BRIGHTNESS, so sides
+// and keys share the same ceiling, steps and fade resolution. The level count
+// is fixed because EEPROM and the VIA sliders store it; config.c checks that
+// the top level lands on the matrix maximum. Expand where rgb_matrix.h is
+// included.
+#define NUPHY_SIDE_LEVEL_MAX 7
+#define NUPHY_SIDE_LEVEL(level) ((uint8_t)((level) * RGB_MATRIX_VAL_STEP < RGB_MATRIX_MAXIMUM_BRIGHTNESS ? (level) * RGB_MATRIX_VAL_STEP : RGB_MATRIX_MAXIMUM_BRIGHTNESS))
+#define NUPHY_SIDE_LEVEL_TABLE {NUPHY_SIDE_LEVEL(0), NUPHY_SIDE_LEVEL(1), NUPHY_SIDE_LEVEL(2), NUPHY_SIDE_LEVEL(3), NUPHY_SIDE_LEVEL(4), NUPHY_SIDE_LEVEL(5), NUPHY_SIDE_LEVEL(6), NUPHY_SIDE_LEVEL(7)}
+
 void     custom_eeprom_init(void);
+// Upgrades a config saved by an older firmware in place; returns false when the
+// stored config is not recognised and has to be reset.
+bool     migrate_keyboard_config(void);
 void     init_keyboard_config(void);
 void     save_config_to_eeprom(void);
 void     load_config_from_eeprom(void);
@@ -281,7 +300,6 @@ void     user_set_rgb_color(int index, uint8_t red, uint8_t green, uint8_t blue)
 uint8_t  get_led_index(uint8_t row, uint8_t col);
 uint8_t  two_digit_decimals_led(uint8_t value);
 uint8_t  two_digit_ones_led(uint8_t value);
-rgb_t    nuphy_static_picker_rgb(uint8_t hue, uint8_t sat, uint8_t brightness);
 rgb_t    nuphy_picker_hsv_rgb(uint8_t hue, uint8_t sat, uint8_t value);
 void     toggle_usb_sleep(void);
 void     toggle_deep_sleep(void);

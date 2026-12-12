@@ -25,9 +25,7 @@ const uint8_t side_speed_table[5][5] = {
     [SIDE_OFF] = {50, 50, 50, 50, 50},
 };
 
-const uint8_t side_light_table[6] = {
-    0, 16, 32, 64, 128, 255,
-};
+const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1] = NUPHY_SIDE_LEVEL_TABLE;
 
 const uint8_t side_led_index_tab[SIDE_LINE] = {
     0, 1, 2, 3, 4, 5
@@ -83,7 +81,7 @@ void side_rgb_refresh(void) {
  */
 void side_brightness_control(uint8_t brighten) {
     if (brighten) {
-        if (keyboard_config.lights.side_brightness == 5) {
+        if (keyboard_config.lights.side_brightness >= NUPHY_SIDE_LEVEL_MAX) {
             return;
         } else
             keyboard_config.lights.side_brightness++;
@@ -165,6 +163,13 @@ void set_indicator_on_side(uint8_t r, uint8_t g, uint8_t b) {
     set_side_rgb(r, g, b);
 }
 
+// Effects are already scaled by side_light_table, so they skip the indicator
+// dimming in set_side_rgb().
+static void set_side_effect_rgb(uint8_t r, uint8_t g, uint8_t b) {
+    for (int i = 0; i < SIDE_LINE; i++)
+        side_rgb_set_color(side_led_index_tab[i], r, g, b);
+}
+
 /**
  * @brief  light_point_playing.
  * @param trend:
@@ -230,7 +235,7 @@ static void side_wave_mode_show(void) {
 
         count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-        side_rgb_set_color(side_led_index_tab[i], r_temp >> 2, g_temp >> 2, b_temp >> 2);
+        side_rgb_set_color(side_led_index_tab[i], r_temp, g_temp, b_temp);
     }
 }
 
@@ -254,9 +259,7 @@ static void side_spectrum_mode_show(void) {
 
     count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-    for (int i = 0; i < SIDE_LINE; i++) {
-        side_rgb_set_color(side_led_index_tab[i], r_temp >> 2, g_temp >> 2, b_temp >> 2);
-    }
+    set_side_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 /**
@@ -288,14 +291,14 @@ static void side_breathe_mode_show(void) {
 
     rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
-    r_temp = rgb.r >> 2;
-    g_temp = rgb.g >> 2;
-    b_temp = rgb.b >> 2;
+    r_temp = rgb.r;
+    g_temp = rgb.g;
+    b_temp = rgb.b;
 
     count_rgb_light(breathe_data_tab[play_point]);
     count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-    set_side_rgb(r_temp, g_temp, b_temp);
+    set_side_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 /**
@@ -303,15 +306,15 @@ static void side_breathe_mode_show(void) {
 
  */
 static void side_static_mode_show(void) {
-    rgb_t rgb = nuphy_static_picker_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, keyboard_config.lights.side_brightness);
+    rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
-    r_temp = rgb.r >> 2;
-    g_temp = rgb.g >> 2;
-    b_temp = rgb.b >> 2;
+    r_temp = rgb.r;
+    g_temp = rgb.g;
+    b_temp = rgb.b;
 
     count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-    set_side_rgb(r_temp, g_temp, b_temp);
+    set_side_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 /**

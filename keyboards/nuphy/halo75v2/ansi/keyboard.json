@@ -66,7 +66,6 @@
       70,
       20
     ],
-    "val_steps": 64,
     "led_process_limit": 4,
     "led_flush_limit": 25,
     "speed_steps": 52,

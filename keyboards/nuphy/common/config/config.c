@@ -97,6 +97,21 @@ __attribute__((weak)) void init_keyboard_config(void) {
     keyboard_config.custom.battery_indicator_numeric    = DEFAULT_BATTERY_INDICATOR_NUMERIC;
 }
 
+_Static_assert(NUPHY_SIDE_LEVEL_MAX * RGB_MATRIX_VAL_STEP >= RGB_MATRIX_MAXIMUM_BRIGHTNESS && (NUPHY_SIDE_LEVEL_MAX - 1) * RGB_MATRIX_VAL_STEP < RGB_MATRIX_MAXIMUM_BRIGHTNESS, "RGB_MATRIX_VAL_STEP must reach RGB_MATRIX_MAXIMUM_BRIGHTNESS in exactly NUPHY_SIDE_LEVEL_MAX steps");
+
+// Maps a 0-5 brightness level onto 0-NUPHY_SIDE_LEVEL_MAX, keeping the ends.
+static uint8_t scale_six_level_brightness(uint8_t level) {
+    if (level > 5) {
+        level = 5;
+    }
+    return (level * NUPHY_SIDE_LEVEL_MAX + 2) / 5;
+}
+
+static void migrate_six_level_brightness(void) {
+    keyboard_config.lights.side_brightness    = scale_six_level_brightness(keyboard_config.lights.side_brightness);
+    keyboard_config.lights.ambient_brightness = scale_six_level_brightness(keyboard_config.lights.ambient_brightness);
+}
+
 static void migrate_legacy_keyboard_config(void) {
     legacy_keyboard_config_t legacy = {0};
 
@@ -115,16 +130,32 @@ static void migrate_legacy_keyboard_config(void) {
     keyboard_config.lights.ambient_speed      = legacy.lights.ambient_speed;
     keyboard_config.lights.ambient_rgb        = legacy.lights.ambient_rgb;
     keyboard_config.lights.ambient_color      = legacy.lights.ambient_color;
-    keyboard_config.been_initiated            = NUPHY_CONFIG_INIT_MAGIC;
+    migrate_six_level_brightness();
+    keyboard_config.been_initiated = NUPHY_CONFIG_INIT_MAGIC;
     save_config_to_eeprom();
+}
+
+bool migrate_keyboard_config(void) {
+    switch (keyboard_config.been_initiated) {
+        case NUPHY_CONFIG_INIT_MAGIC:
+            return true;
+        case NUPHY_CONFIG_SIX_LEVEL_MAGIC:
+            migrate_six_level_brightness();
+            keyboard_config.been_initiated = NUPHY_CONFIG_INIT_MAGIC;
+            save_config_to_eeprom();
+            return true;
+        case NUPHY_CONFIG_LEGACY_MAGIC:
+            migrate_legacy_keyboard_config();
+            return true;
+        default:
+            return false;
+    }
 }
 
 __attribute__((weak)) void custom_eeprom_init(void) {
     if (eeconfig_is_enabled()) {
         load_config_from_eeprom();
-        if (keyboard_config.been_initiated == NUPHY_CONFIG_LEGACY_MAGIC) {
-            migrate_legacy_keyboard_config();
-        } else if (keyboard_config.been_initiated != NUPHY_CONFIG_INIT_MAGIC) {
+        if (!migrate_keyboard_config()) {
             init_keyboard_config();
             keyboard_config.been_initiated = NUPHY_CONFIG_INIT_MAGIC;
             save_config_to_eeprom();
@@ -282,17 +313,6 @@ rgb_t nuphy_picker_hsv_rgb(uint8_t hue, uint8_t sat, uint8_t value) {
     hsv_t hsv = {.h = hue, .s = sat, .v = value};
 
     return hsv_to_rgb_nocie(hsv);
-}
-
-rgb_t nuphy_static_picker_rgb(uint8_t hue, uint8_t sat, uint8_t brightness) {
-    hsv_t hsv = {.h = hue, .s = sat, .v = 0};
-
-    if (brightness > 5) {
-        brightness = 5;
-    }
-
-    hsv.v = (brightness * UINT8_MAX) / 5;
-    return nuphy_picker_hsv_rgb(hsv.h, hsv.s, hsv.v);
 }
 
 void adjust_sleep_timeout(uint8_t dir) {

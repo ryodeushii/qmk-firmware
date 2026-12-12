@@ -39,6 +39,13 @@ bool nuphy_highlight_custom_key_extra(uint8_t index, uint16_t keycode) {
     return true;
 }
 
+void keyboard_pre_init_kb(void) {
+    // Fast-mode Plus drive on the LED driver bus (I2C1 SCL/SDA).
+    SYSCFG->CFGR1 |= SYSCFG_CFGR1_I2C_FMP_PB8 | SYSCFG_CFGR1_I2C_FMP_PB9;
+
+    keyboard_pre_init_user();
+}
+
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
     if (!process_record_user(keycode, record)) {
         return false;

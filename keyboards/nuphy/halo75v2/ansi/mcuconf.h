@@ -25,6 +25,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #undef STM32_I2C_USE_I2C1
 #define STM32_I2C_USE_I2C1 TRUE
 
+// Clock I2C1 from the 48 MHz SYSCLK instead of the 8 MHz HSI, so TIMINGR can
+// hold real Fast-mode Plus timing (config.h).
+#undef STM32_I2C1SW
+#define STM32_I2C1SW STM32_I2C1SW_SYSCLK
+
 #undef STM32_I2C_USE_DMA
 #define STM32_I2C_USE_DMA TRUE
 

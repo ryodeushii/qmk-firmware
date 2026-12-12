@@ -316,6 +316,20 @@ static void render_static_segment(const uint8_t *indices, uint8_t count, uint8_t
     set_segment_rgb(indices, count, r_temp, g_temp, b_temp);
 }
 
+// Static and off have no animation step, so they used to repaint all halo LEDs
+// on every main loop pass. The repaint only has to restore LEDs an indicator
+// drew over, and frames reach the LEDs less often than this.
+#define HALO_REPAINT_INTERVAL_MS 20
+
+static bool consume_repaint_step(uint16_t *play_cnt) {
+    if (*play_cnt < HALO_REPAINT_INTERVAL_MS) {
+        return false;
+    }
+
+    *play_cnt = 0;
+    return true;
+}
+
 static void render_halo_effect(void) {
     switch (keyboard_config.lights.side_mode) {
         case SIDE_WAVE:
@@ -325,14 +339,18 @@ static void render_halo_effect(void) {
             render_mix_segment(power_led_index_tab, HALO_LED_COUNT, keyboard_config.lights.side_brightness, keyboard_config.lights.side_speed, &side_play_point, &side_play_cnt);
             break;
         case SIDE_STATIC:
-            render_static_segment(power_led_index_tab, HALO_LED_COUNT, keyboard_config.lights.side_brightness);
+            if (consume_repaint_step(&side_play_cnt)) {
+                render_static_segment(power_led_index_tab, HALO_LED_COUNT, keyboard_config.lights.side_brightness);
+            }
             break;
         case SIDE_BREATH:
             render_breathe_segment(power_led_index_tab, HALO_LED_COUNT, keyboard_config.lights.side_brightness, keyboard_config.lights.side_speed, &side_play_point, &side_play_cnt);
             break;
         case SIDE_OFF:
         default:
-            set_all_halo_rgb(0, 0, 0);
+            if (consume_repaint_step(&side_play_cnt)) {
+                set_all_halo_rgb(0, 0, 0);
+            }
             break;
     }
 }

@@ -22,7 +22,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "config.h"
 #include "host.h"
 #include "rgb_matrix.h"
-#include "common/keyboard.h"
 #include "side.h"
 #include "timer.h"
 
@@ -356,7 +355,7 @@ static void render_halo_effect(void) {
 }
 
 void side_rgb_refresh(void) {
-    nuphy_rgb_flush_now();
+    rgb_matrix_update_pwm_buffers();
 }
 
 void side_brightness_control(uint8_t brighten) {
@@ -679,11 +678,11 @@ void device_reset_show(void) {
 
     for (int blink_cnt = 0; blink_cnt < 3; blink_cnt++) {
         rgb_matrix_set_color_all(0xFF, 0xFF, 0xFF);
-        nuphy_rgb_flush_now();
+        rgb_matrix_update_pwm_buffers();
         wait_ms(200);
 
         rgb_matrix_set_color_all(0x00, 0x00, 0x00);
-        nuphy_rgb_flush_now();
+        rgb_matrix_update_pwm_buffers();
         wait_ms(200);
     }
 }
@@ -705,15 +704,15 @@ void rgb_test_show(void) {
     gpio_write_pin_high(RGB_DRIVER_SDB2);
 
     rgb_matrix_set_color_all(0xFF, 0x00, 0x00);
-    nuphy_rgb_flush_now();
+    rgb_matrix_update_pwm_buffers();
     wait_ms(1000);
 
     rgb_matrix_set_color_all(0x00, 0xFF, 0x00);
-    nuphy_rgb_flush_now();
+    rgb_matrix_update_pwm_buffers();
     wait_ms(1000);
 
     rgb_matrix_set_color_all(0x00, 0x00, 0xFF);
-    nuphy_rgb_flush_now();
+    rgb_matrix_update_pwm_buffers();
     wait_ms(1000);
 }
 

@@ -5,6 +5,7 @@ SRC += common/wireless/rf_driver.c  \
 	   common/power/mcu_pwr.c  \
 	   common/config/config.c  \
 	   common/config/via.c  \
+	   common/lighting/battery.c  \
 	   common/lighting/highlight.c  \
 	   common/core/debounce.c  \
 	   common/wireless/link_mode.c  \

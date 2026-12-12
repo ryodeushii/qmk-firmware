@@ -17,6 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "ansi.h"
 #include "common/config.h"
+#include "common/lighting/battery.h"
 #include "common/wireless.h"
 #include "common/wireless/timing.h"
 #include "config.h"
@@ -483,55 +484,6 @@ static void halo_side_indicators_show(void) {
 #endif
 }
 
-void bat_charging_breathe(void) {
-    static uint32_t interval_timer = 0;
-    static uint8_t  play_point     = 0;
-
-    if (timer_elapsed32(interval_timer) > 30) {
-        interval_timer = timer_read32();
-        light_point_playing(0, 2, BREATHE_TAB_LEN, &play_point);
-    }
-
-    r_temp = 0xFF;
-    g_temp = 0x40;
-    b_temp = 0x00;
-    count_rgb_light(breathe_data_tab[play_point]);
-    set_side_rgb(r_temp, g_temp, b_temp);
-}
-
-void bat_charging_design(uint8_t init, uint8_t r, uint8_t g, uint8_t b) {
-    static uint32_t interval_timer = 0;
-    static uint16_t show_mask      = 0x00;
-    static bool     f_move_trend   = false;
-    uint16_t        bit_mask       = 1;
-
-    if (timer_elapsed32(interval_timer) > 100) {
-        interval_timer = timer_read32();
-
-        if (f_move_trend) {
-            show_mask >>= 1;
-            if (show_mask == (0x1F >> (SIDE_LED_COUNT - init))) {
-                f_move_trend = false;
-            }
-        } else {
-            show_mask <<= 1;
-            show_mask |= 1;
-            if (show_mask == 0x7F) {
-                f_move_trend = true;
-            }
-        }
-    }
-
-    for (uint8_t i = 0; i < SIDE_LED_COUNT; i++) {
-        if (show_mask & bit_mask) {
-            set_side_led_color(i, r, g, b);
-        } else {
-            set_side_led_color(i, 0x00, 0x00, 0x00);
-        }
-        bit_mask <<= 1;
-    }
-}
-
 void low_bat_show(void) {
     static uint32_t interval_timer = 0;
 
@@ -556,60 +508,14 @@ void low_bat_show(void) {
 }
 
 void bat_percent_led(uint8_t bat_percent) {
-    uint8_t bat_end_led = 0;
-    uint8_t bat_r;
-    uint8_t bat_g;
-    uint8_t bat_b;
-
-    if (bat_percent <= 20) {
-        bat_end_led = 0;
-        bat_r       = side_color_lib[0][0];
-        bat_g       = side_color_lib[0][1];
-        bat_b       = side_color_lib[0][2];
-    } else if (bat_percent <= 40) {
-        bat_end_led = 1;
-        bat_r       = side_color_lib[1][0];
-        bat_g       = side_color_lib[1][1];
-        bat_b       = side_color_lib[1][2];
-    } else if (bat_percent <= 60) {
-        bat_end_led = 2;
-        bat_r       = side_color_lib[2][0];
-        bat_g       = side_color_lib[2][1];
-        bat_b       = side_color_lib[2][2];
-    } else if (bat_percent <= 80) {
-        bat_end_led = 3;
-        bat_r       = side_color_lib[4][0];
-        bat_g       = side_color_lib[4][1];
-        bat_b       = side_color_lib[4][2];
-    } else {
-        bat_end_led = 4;
-        bat_r       = side_color_lib[3][0];
-        bat_g       = side_color_lib[3][1];
-        bat_b       = side_color_lib[3][2];
-    }
-
-    bat_r = bat_r * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_g = bat_g * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_b = bat_b * keyboard_config.custom.battery_indicator_brightness / 100;
-
     if (f_charging) {
         low_bat_blink_cnt = 6;
-#if (CHARGING_SHIFT)
-        bat_charging_design(bat_end_led, bat_r, bat_g, bat_b);
-#else
-        bat_charging_breathe();
-#endif
+        nuphy_battery_charging_show(bat_percent, SIDE_LED_COUNT, set_side_led_color);
     } else if (bat_percent < 10) {
         low_bat_show();
     } else {
         low_bat_blink_cnt = 6;
-        for (uint8_t i = 0; i < SIDE_LED_COUNT; i++) {
-            if (i <= bat_end_led) {
-                set_side_led_color(i, bat_r, bat_g, bat_b);
-            } else {
-                set_side_led_color(i, 0x00, 0x00, 0x00);
-            }
-        }
+        nuphy_battery_level_show(bat_percent, SIDE_LED_COUNT, set_side_led_color);
     }
 }
 

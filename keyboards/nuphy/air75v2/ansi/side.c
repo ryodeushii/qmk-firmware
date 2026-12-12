@@ -6,6 +6,7 @@
 #include "rgb_matrix.h"
 #include "timer.h"
 #include "side.h"
+#include "common/lighting/battery.h"
 #include "common/lighting/side_table.h"
 #include "common/lighting/ws2812-side-driver.h"
 #include "common/config.h"
@@ -359,50 +360,8 @@ static void side_off_mode_show(void)
     set_side_rgb(r_temp, g_temp, b_temp);
 }
 
-void bat_charging_breathe(void) {
-    static uint32_t interval_timer = 0;
-    static uint8_t  play_point     = 0;
-
-    if (timer_elapsed32(interval_timer) > 10) {
-        interval_timer = timer_read32();
-        light_point_playing(0, 1, BREATHE_TAB_LEN, &play_point);
-    }
-
-    r_temp = 0x80;
-    g_temp = 0x40;
-    b_temp = 0x00;
-    count_rgb_light(breathe_data_tab[play_point]);
-    set_side_rgb(r_temp, g_temp, b_temp);
-}
-
-void bat_charging_design(uint8_t init, uint8_t r, uint8_t g, uint8_t b) {
-    static uint32_t interval_timer = 0;
-    static uint16_t show_mask      = 0x00;
-    static bool     f_move_trend   = 0;
-    uint16_t        bit_mask       = 1;
-    uint8_t         i;
-
-    if (timer_elapsed32(interval_timer) > 100) {
-        interval_timer = timer_read32();
-
-        if (f_move_trend) {
-            show_mask >>= 1;
-            if (show_mask == 0x1f >> (SIDE_LINE - init)) f_move_trend = 0;
-        } else {
-            show_mask <<= 1;
-            show_mask |= 1;
-            if (show_mask == 0x7f) f_move_trend = 1;
-        }
-    }
-
-    for (i = 0; i < SIDE_LINE; i++) {
-        if (show_mask & bit_mask) {
-            side_rgb_set_color(i, r, g, b);
-        } else {
-            side_rgb_set_color(i, 0x00, 0x00, 0x00);
-        }
-        bit_mask <<= 1;
-    }
+static void battery_led_set(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
+    side_rgb_set_color(index, r, g, b);
 }
 
 void low_bat_show(void) {
@@ -430,51 +389,14 @@ void low_bat_show(void) {
  * @brief  bat_percent_led.
  */
 void bat_percent_led(uint8_t bat_percent) {
-    uint8_t i;
-    uint8_t bat_end_led = 0;
-    uint8_t bat_r, bat_g, bat_b;
-
-    if (bat_percent <= 20) { // 0-20
-        bat_end_led = 0;
-        bat_r = 0x80, bat_g = 0, bat_b = 0; // red
-    } else if (bat_percent <= 40) {         // 20-40
-        bat_end_led = 1;
-        bat_r = 0x80, bat_g = 0x40, bat_b = 0; // orange
-    } else if (bat_percent <= 60) {            // 40-60
-        bat_end_led = 2;
-        bat_r = 0x80, bat_g = 0x80, bat_b = 0; // yellow
-    } else if (bat_percent <= 80) {            // 60-80
-        bat_end_led = 3;
-        bat_r = 0x20, bat_g = 0, bat_b = 0x80; // blue-purpleish
-    } else {                                   // 80-100
-        bat_end_led = 4;
-        bat_r = 0, bat_g = 0x80, bat_b = 0; // green
-    }
-
-    // NOTE: dim using keyboard_config.custom.battery_indicator_brightness as percentage value
-    bat_r = bat_r * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_g = bat_g * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_b = bat_b * keyboard_config.custom.battery_indicator_brightness / 100;
-
     if (f_charging) {
         low_bat_blink_cnt = 6;
-#if (CHARGING_SHIFT)
-        bat_charging_design(bat_end_led, bat_r >> 2, bat_g >> 2, bat_b >> 2);
-#else
-        bat_charging_breathe();
-#endif
-    }
-
-    else if (bat_percent < 10) {
+        nuphy_battery_charging_show(bat_percent, SIDE_LINE, battery_led_set);
+    } else if (bat_percent < 10) {
         low_bat_show();
     } else {
-        bat_end_led       = 4;
         low_bat_blink_cnt = 6;
-        for (i = 0; i <= bat_end_led; i++)
-            side_rgb_set_color(i, bat_r >> 2, bat_g >> 2, bat_b >> 2);
-
-        for (; i < SIDE_LINE; i++)
-            side_rgb_set_color(i, 0, 0, 0);
+        nuphy_battery_level_show(bat_percent, SIDE_LINE, battery_led_set);
     }
 }
 

@@ -22,6 +22,7 @@
 #include <ch.h>
 #include <string.h>
 
+#include "common/keyboard.h"
 #include "i2c_master.h"
 #include "wait.h"
 
@@ -195,7 +196,7 @@ static THD_FUNCTION(flush_thread, arg) {
     }
 }
 
-void is31fl3763_wait_idle(void) {
+void nuphy_led_driver_wait_idle(void) {
     chBSemWait(&frame_done);
     chBSemSignal(&frame_done);
 }
@@ -222,7 +223,7 @@ void is31fl3763_init_drivers(void) {
     // thread uses the bus; it is created once.
     static bool flush_thread_started;
     if (flush_thread_started) {
-        is31fl3763_wait_idle();
+        nuphy_led_driver_wait_idle();
     }
 
     i2c_init();
@@ -351,6 +352,10 @@ void is31fl3763_update_led_control_registers(uint8_t index) {
         }
     }
     g_led_control_registers_update_required[index] = false;
+}
+
+void nuphy_led_driver_invalidate(void) {
+    is31fl3763_invalidate_pwm();
 }
 
 void is31fl3763_invalidate_pwm(void) {

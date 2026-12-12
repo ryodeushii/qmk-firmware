@@ -31,9 +31,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #ifdef WS2812_SIDE_REFRESH
 #    include "../lighting/ws2812-side-driver.h"
 #endif
-#ifdef IS31FL3763_I2C_ADDRESS_1
-#    include "is31fl3763.h"
-#endif
+#include "../keyboard.h"
+
+__attribute__((weak)) void nuphy_led_driver_wait_idle(void) {}
+__attribute__((weak)) void nuphy_led_driver_invalidate(void) {}
 
 #if defined(DRIVER_SIDE_DI_PIN)
 #    define NUPHY_PREPARE_SIDE_DRIVER_FOR_SLEEP()    \
@@ -292,11 +293,10 @@ void exit_light_sleep(void) {
 }
 
 void led_pwr_sleep_handle(void) {
-#ifdef IS31FL3763_I2C_ADDRESS_1
-    // The driver sends frames from its own thread; the bus must be idle
-    // before the LED rail is cut and the MCU stops its clocks.
-    is31fl3763_wait_idle();
-#endif
+    // A driver that sends frames from its own thread must be idle before the
+    // LED rail is cut and the MCU stops its clocks.
+    nuphy_led_driver_wait_idle();
+
     rgb_led_powered_off  = false;
     side_led_powered_off = false;
 
@@ -345,10 +345,8 @@ void pwr_rgb_led_on(void) {
     // The matrix boost rail also supplies the physical side chain.
     side_ws2812_invalidate();
 #endif
-#ifdef IS31FL3763_I2C_ADDRESS_1
     // A flush while the rail was off does not restore the hardware PWM.
-    is31fl3763_invalidate_pwm();
-#endif
+    nuphy_led_driver_invalidate();
 }
 
 void pwr_side_led_off(void) {

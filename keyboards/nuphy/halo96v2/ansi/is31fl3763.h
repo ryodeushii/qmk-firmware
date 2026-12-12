@@ -48,10 +48,8 @@ void is31fl3763_update_led_control_registers(uint8_t index);
 
 void is31fl3763_invalidate_pwm(void);
 // Hands changed PWM data to the driver thread; returns before it is on the bus.
+// nuphy_led_driver_wait_idle() (common/keyboard.h) waits until it is out.
 void is31fl3763_flush(void);
-// Returns once no frame is being sent. Call before cutting LED power or
-// stopping the MCU.
-void is31fl3763_wait_idle(void);
 
 #define PUR_0R 0x00   // No PUR resistor
 #define PUR_05KR 0x02 // 0.5k Ohm resistor in t_NOL

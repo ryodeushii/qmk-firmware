@@ -78,6 +78,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define DRIVER_2_LED_TOTAL 64
 #undef RGB_MATRIX_LED_COUNT
 #define RGB_MATRIX_LED_COUNT (DRIVER_1_LED_TOTAL + DRIVER_2_LED_TOTAL)
+// The board driver (rgb_matrix_driver.c) uses the IS31FL3733 LED table;
+// the "custom" driver setting does not define this.
+#define IS31FL3733_LED_COUNT RGB_MATRIX_LED_COUNT
 
 #define IS31FL3733_SW_PULLUP IS31FL3733_PUR_0K5_OHM
 #define IS31FL3733_CS_PULLDOWN IS31FL3733_PDR_0K5_OHM

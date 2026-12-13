@@ -19,7 +19,12 @@
 
 #include "is31fl3763.h"
 
+#include <ch.h>
+#include <string.h>
+
+#include "common/keyboard.h"
 #include "i2c_master.h"
+#include "rgb_matrix_drivers.h"
 #include "wait.h"
 
 #define ISSI_ADDR_DEFAULT 0x6C
@@ -75,6 +80,33 @@ uint8_t g_twi_transfer_buffer[20];
 uint8_t g_pwm_buffer[DRIVER_COUNT][328];
 bool    g_pwm_buffer_update_required[DRIVER_COUNT] = {false};
 
+// Frames go out from a driver thread: an I2C transfer blocks only the thread
+// that makes it, so the main loop keeps scanning while a frame is on the bus
+// (about 9 ms with every block changed).
+//
+// g_pwm_buffer belongs to the main thread, which draws into it. At flush the
+// main thread waits until the previous frame is out, copies the changed blocks
+// into g_pwm_sent and marks them in pending_blocks, then hands both to the
+// thread. The thread sends them and hands back. Only one side touches the
+// shared state at a time, and every other bus access happens on the main
+// thread while the thread is idle, so no lock is needed.
+//
+// g_pwm_sent holds what each chip has received, or is receiving, so unchanged
+// blocks are skipped. Invalid after init or invalidation, when the chip's PWM
+// registers are unknown.
+static uint8_t  g_pwm_sent[DRIVER_COUNT][328];
+static bool     g_pwm_sent_valid[DRIVER_COUNT] = {false};
+static uint32_t pending_blocks[DRIVER_COUNT];
+
+static BSEMAPHORE_DECL(frame_ready, true);
+static BSEMAPHORE_DECL(frame_done, false);
+
+// Stack for i2c_transmit() and the ChibiOS I2C calls; the data goes through
+// tx_buffer, not the stack. The Halo75 V2 thread used about 150 bytes for the
+// same calls; the rest covers the I2C error path.
+#define FLUSH_THREAD_STACK_SIZE 320
+static THD_WORKING_AREA(flush_thread_area, FLUSH_THREAD_STACK_SIZE);
+
 uint8_t g_led_control_registers[DRIVER_COUNT][24]             = {0};
 bool    g_led_control_registers_update_required[DRIVER_COUNT] = {false};
 
@@ -95,32 +127,106 @@ uint8_t PWM_H_Tab[14][12] = {
     {0X7F, 0X80, 0X82, 0X83, 0X85, 0X86, 0X88, 0X89, 0X8B, 0X8C, 0X8E, 0X8F}, {0x91, 0x92, 0x94, 0x95, 0x97, 0x98, 0x9A, 0x9B, 0X9D, 0X9E, 0XA0, 0XA1}, {0XA3, 0XA4, 0XA6, 0XA7, 0XA9, 0XAA, 0XAC, 0XAD, 0XAF, 0XB0, 0XB2, 0XB3}, {0XB5, 0XB6, 0XB8, 0XB9, 0XBB, 0XBC, 0XBE, 0XBF, 0XC1, 0XC2, 0XC4, 0XC5}, {0XC7, 0XC8, 0XCA, 0XCB, 0XCD, 0XCE, 0XD0, 0XD1, 0XD3, 0XD4, 0XD6, 0XD7}, {0XD9, 0XDA, 0XDC, 0XDD, 0XDF, 0XE0, 0XE2, 0XE3, 0XE5, 0XE6, 0XE8, 0XE9}, {0XEB, 0XEC, 0XEE, 0XEF, 0XF1, 0XF2, 0XF4, 0XF5, 0XF7, 0XF8, 0XFA, 0XFB},
 };
 
-void is31fl3763_write_pwm_buffer(uint8_t index) {
-    uint16_t addr_sart = 0;
+#define ISSI_BLOCK_SIZE 18
+// Blocks 0-13 are on page 0 at buffer offset 0, blocks 14-17 on page 1 at
+// buffer offset 0x100.
+#define ISSI_PAGE0_BLOCKS 14
+#define ISSI_PAGE1_BLOCKS 4
+#define ISSI_PAGE1_OFFSET 0x100
+// A whole page (252 bytes) takes about 4 ms on this bus; ISSI_TIMEOUT (1 ms)
+// only fits single registers.
+#define ISSI_RUN_TIMEOUT 20
 
-    for (int i = 0; i < 18; i += 1) {
-        if (i >= 14) {
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER, ISSI_PAGE_PWM_CONTROL);
+// Register address followed by up to one page of PWM data.
+static uint8_t tx_buffer[1 + ISSI_PAGE0_BLOCKS * ISSI_BLOCK_SIZE];
 
-            addr_sart = ((i - 14) * 18);
+// Sends the pending blocks of one page from g_pwm_sent. The page is selected
+// once, and only when it has a pending block. Consecutive blocks go out as one
+// transfer: the chip auto-increments the register address, and every transfer
+// adds a start, the address and the register byte. Returns whether anything
+// was sent.
+static bool send_page(uint8_t index, uint8_t page, uint16_t offset, uint8_t first_block, uint8_t blocks) {
+    const uint32_t pending       = pending_blocks[index] >> first_block;
+    bool           page_selected = false;
+    uint8_t        block         = 0;
 
-            i2c_write_register(i2c_addresses[index] << 1, addr_sart, &g_pwm_buffer[index][(addr_sart | 0X100)], 18, ISSI_TIMEOUT);
-
-        } else {
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
-            is31fl3763_write_register(index, ISSI_COMMANDREGISTER, ISSI_PAGE_PWM);
-
-            addr_sart = (i * 18);
-
-            i2c_write_register(i2c_addresses[index] << 1, addr_sart, &g_pwm_buffer[index][addr_sart], 18, ISSI_TIMEOUT);
+    while (block < blocks) {
+        if (!(pending & (1UL << block))) {
+            block++;
+            continue;
         }
+
+        uint8_t first = block;
+        do {
+            block++;
+        } while (block < blocks && (pending & (1UL << block)));
+
+        if (!page_selected) {
+            is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
+            is31fl3763_write_register(index, ISSI_COMMANDREGISTER, page);
+            page_selected = true;
+        }
+
+        const uint8_t  reg    = first * ISSI_BLOCK_SIZE;
+        const uint16_t length = (block - first) * ISSI_BLOCK_SIZE;
+        tx_buffer[0]          = reg;
+        memcpy(&tx_buffer[1], &g_pwm_sent[index][offset + reg], length);
+        i2c_transmit(i2c_addresses[index] << 1, tx_buffer, length + 1, ISSI_RUN_TIMEOUT);
     }
 
-    is31fl3763_write_register(index, 0xFD, 0x00);
+    return page_selected;
+}
+
+static THD_FUNCTION(flush_thread, arg) {
+    (void)arg;
+
+    while (true) {
+        chBSemWait(&frame_ready);
+
+        for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
+            if (!pending_blocks[i]) {
+                continue;
+            }
+            send_page(i, ISSI_PAGE_PWM, 0, 0, ISSI_PAGE0_BLOCKS);
+            send_page(i, ISSI_PAGE_PWM_CONTROL, ISSI_PAGE1_OFFSET, ISSI_PAGE0_BLOCKS, ISSI_PAGE1_BLOCKS);
+            is31fl3763_write_register(i, 0xFD, 0x00);
+            pending_blocks[i] = 0;
+        }
+
+        chBSemSignal(&frame_done);
+    }
+}
+
+void nuphy_led_driver_wait_idle(void) {
+    chBSemWait(&frame_done);
+    chBSemSignal(&frame_done);
+}
+
+// Copies the changed blocks of one chip into g_pwm_sent and marks them
+// pending. Main thread, with the flush thread idle.
+static void queue_changed_blocks(uint8_t index) {
+    for (uint8_t block = 0; block < ISSI_PAGE0_BLOCKS + ISSI_PAGE1_BLOCKS; block++) {
+        const uint16_t pos  = block < ISSI_PAGE0_BLOCKS ? block * ISSI_BLOCK_SIZE : ISSI_PAGE1_OFFSET + (block - ISSI_PAGE0_BLOCKS) * ISSI_BLOCK_SIZE;
+        uint8_t       *data = &g_pwm_buffer[index][pos];
+        uint8_t       *sent = &g_pwm_sent[index][pos];
+
+        if (g_pwm_sent_valid[index] && memcmp(data, sent, ISSI_BLOCK_SIZE) == 0) {
+            continue;
+        }
+        memcpy(sent, data, ISSI_BLOCK_SIZE);
+        pending_blocks[index] |= 1UL << block;
+    }
+    g_pwm_sent_valid[index] = true;
 }
 
 void is31fl3763_init_drivers(void) {
+    // Init runs again on wake. The flush thread must be idle before the main
+    // thread uses the bus; it is created once.
+    static bool flush_thread_started;
+    if (flush_thread_started) {
+        nuphy_led_driver_wait_idle();
+    }
+
     i2c_init();
 
     for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
@@ -133,6 +239,14 @@ void is31fl3763_init_drivers(void) {
 
     for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
         is31fl3763_update_led_control_registers(i);
+    }
+
+    if (!flush_thread_started) {
+        flush_thread_started = true;
+        // Above the main thread, which never sleeps: the flush thread must run
+        // as soon as a transfer completes, and it gives the CPU back while the
+        // next one is on the bus.
+        chThdCreateStatic(flush_thread_area, sizeof(flush_thread_area), NORMALPRIO + 1, flush_thread, NULL);
     }
 }
 
@@ -173,6 +287,7 @@ void is31fl3763_init(uint8_t index) {
     wait_ms(10);
     // Initialization cleared hardware PWM, but the buffered colors are retained.
     g_pwm_buffer_update_required[index] = true;
+    g_pwm_sent_valid[index]             = false;
 }
 
 void is31fl3763_set_color(int index, uint8_t red, uint8_t green, uint8_t blue) {
@@ -229,17 +344,6 @@ void is31fl3763_set_led_control_register(uint8_t index, bool red, bool green, bo
     g_led_control_registers_update_required[led.driver] = true;
 }
 
-void is31fl3763_update_pwm_buffers(uint8_t index) {
-    if (g_pwm_buffer_update_required[index]) {
-        is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
-        is31fl3763_write_register(index, ISSI_COMMANDREGISTER, ISSI_PAGE_PWM);
-
-        is31fl3763_write_pwm_buffer(index);
-
-        g_pwm_buffer_update_required[index] = false;
-    }
-}
-
 void is31fl3763_update_led_control_registers(uint8_t index) {
     if (g_led_control_registers_update_required[index]) {
         is31fl3763_write_register(index, ISSI_COMMANDREGISTER_WRITELOCK, 0xC5);
@@ -251,14 +355,43 @@ void is31fl3763_update_led_control_registers(uint8_t index) {
     g_led_control_registers_update_required[index] = false;
 }
 
+void nuphy_led_driver_invalidate(void) {
+    is31fl3763_invalidate_pwm();
+}
+
 void is31fl3763_invalidate_pwm(void) {
     for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
         g_pwm_buffer_update_required[i] = true;
+        g_pwm_sent_valid[i]             = false;
     }
 }
 
+// Hands the changed blocks to the flush thread and returns without waiting for
+// the bus. A frame still being sent is waited for first, so every frame that
+// is handed over goes out whole.
 void is31fl3763_flush(void) {
+    bool queued = false;
+
     for (uint8_t i = 0; i < DRIVER_COUNT; i++) {
-        is31fl3763_update_pwm_buffers(i);
+        if (!g_pwm_buffer_update_required[i]) {
+            continue;
+        }
+        if (!queued) {
+            chBSemWait(&frame_done);
+            queued = true;
+        }
+        queue_changed_blocks(i);
+        g_pwm_buffer_update_required[i] = false;
+    }
+
+    if (queued) {
+        chBSemSignal(&frame_ready);
     }
 }
+
+const rgb_matrix_driver_t rgb_matrix_driver = {
+    .init          = is31fl3763_init_drivers,
+    .flush         = is31fl3763_flush,
+    .set_color     = is31fl3763_set_color,
+    .set_color_all = is31fl3763_set_color_all,
+};

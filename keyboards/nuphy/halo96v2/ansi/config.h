@@ -64,11 +64,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define I2C1_SCL_PAL_MODE 1
 #define I2C1_SDA_PAL_MODE 1
 
-#define I2C1_TIMINGR_PRESC 0U
-#define I2C1_TIMINGR_SCLDEL 0U
+// Fast-mode Plus, 1 MHz, for a 48 MHz I2C clock (RM0091 example: TIMINGR
+// 0x50100103). PB8/PB9 get the FM+ drive in keyboard_pre_init_kb().
+#define I2C1_TIMINGR_PRESC 5U
+#define I2C1_TIMINGR_SCLDEL 1U
 #define I2C1_TIMINGR_SDADEL 0U
-#define I2C1_TIMINGR_SCLH 0U
-#define I2C1_TIMINGR_SCLL 0U
+#define I2C1_TIMINGR_SCLH 1U
+#define I2C1_TIMINGR_SCLL 3U
 #define I2C1_DUTY_CYCLE FAST_DUTY_CYCLE_16_9
 
 #define DRIVER_COUNT 2
@@ -127,7 +129,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define DEFAULT_SIDE_MODE_B 3
 #define DEFAULT_SIDE_MODE DEFAULT_SIDE_MODE_A
 #define DEFAULT_AMBIENT_MODE DEFAULT_SIDE_MODE_B
-#define DEFAULT_SIDE_BRIGHTNESS 2
+#define DEFAULT_SIDE_BRIGHTNESS 3
 #define DEFAULT_SIDE_SPEED 2
 #define DEFAULT_SIDE_RGB 1
 #define DEFAULT_SIDE_COLOR 0

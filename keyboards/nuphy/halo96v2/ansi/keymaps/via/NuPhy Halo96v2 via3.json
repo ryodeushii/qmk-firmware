@@ -285,7 +285,8 @@
                                 "Mix",
                                 "New",
                                 "Breath",
-                                "Static"
+                                "Static",
+                                "Rainbow wave"
                             ]
                         },
                         {
@@ -363,7 +364,7 @@
                             ],
                             "options": [
                                 0,
-                                5
+                                7
                             ]
                         }
                     ]

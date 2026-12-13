@@ -26,6 +26,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "uart.h" // qmk uart.h
 #include "rf_queue.h"
 #include "rf_reset.h"
+#include "ch.h"
 
 enum {
     HOST_USB_TYPE = 0,
@@ -441,7 +442,9 @@ void dev_sts_sync(void) {
         }
     }
 
-    uart_send_cmd(CMD_RF_STS_SYSC, 1, 0);
+    // The reply is parsed by the regular receive poll; waiting for it here
+    // stalled the matrix scan for 1-2 ms on every sync, on USB as well.
+    uart_send_cmd(CMD_RF_STS_SYSC, 0, 0);
 
     /* reset report repeat timer, might reduce repeat keys? */
     rf_reports_delay_repair();
@@ -451,6 +454,50 @@ void dev_sts_sync(void) {
             sync_lost     = 0;
             reset_pending = true;
         }
+    }
+}
+
+// The wake pin stays low while a frame clocks out, then the module needs 200 us
+// with the pin high before the next frame. Neither wait blocks the caller: a
+// virtual timer raises the pin, and the next send waits only for what is left
+// of the guard.
+//
+// The guard counts from the moment the pin actually went high. The timer can
+// fire late, for example while the side LED bit-bang holds interrupts off, so a
+// deadline computed when the frame was sent could let the next frame start
+// with the pin barely high.
+#define TX_GUARD_US 200
+
+static virtual_timer_t wake_release_timer;
+static volatile systime_t wake_released_at;
+static bool               tx_started;
+
+static void release_wake_pin(virtual_timer_t *timer, void *arg) {
+    (void)timer;
+    (void)arg;
+    gpio_write_pin_high(NRF_WAKEUP_PIN);
+    wake_released_at = chVTGetSystemTimeX();
+}
+
+// Wait until the previous frame's pin release and guard time have passed.
+static void uart_tx_settle(void) {
+    if (!tx_started) return;
+
+    // The previous frame may still be clocking out; its timer releases the pin
+    // when the hold time is over. A frame holds the pin for at most a few ms.
+    const systime_t wait_start = chVTGetSystemTimeX();
+    while (chVTIsArmed(&wake_release_timer)) {
+        if (chTimeDiffX(wait_start, chVTGetSystemTimeX()) > TIME_MS2I(10)) {
+            chVTReset(&wake_release_timer);
+            gpio_write_pin_high(NRF_WAKEUP_PIN);
+            wake_released_at = chVTGetSystemTimeX();
+            break;
+        }
+    }
+
+    const sysinterval_t high_for = chTimeDiffX(wake_released_at, chVTGetSystemTimeX());
+    if (high_for < TIME_US2I(TX_GUARD_US)) {
+        wait_us(TIME_I2US(TIME_US2I(TX_GUARD_US) - high_for));
     }
 }
 
@@ -465,12 +512,15 @@ void uart_send_bytes(uint8_t *Buffer, uint32_t Length) {
     if (timer_elapsed32(Usart_Mgr.TXLastCmdTm) < 1) {
         wait_ms(1);
     }
+    uart_tx_settle();
+
+    const uint32_t hold_us = 50 + Length * 30;
+
     gpio_write_pin_low(NRF_WAKEUP_PIN);
     wait_us(50);
     uart_transmit(Buffer, Length);
-    wait_us(50 + Length * 30);
-    gpio_write_pin_high(NRF_WAKEUP_PIN);
-    wait_us(200);
+    chVTSet(&wake_release_timer, TIME_US2I(hold_us), release_wake_pin, NULL);
+    tx_started            = true;
     Usart_Mgr.TXLastCmdTm = timer_read32();
 }
 
@@ -510,19 +560,32 @@ void uart_send_report(uint8_t report_type, const uint8_t *report_buf, uint8_t re
 }
 
 /**
- * @brief Uart receives data and processes it after completion,.
+ * @brief Uart receives data and processes it after completion.
+ * @param may_block wait for the rest of a frame here; otherwise return and
+ *                  read it on a later call, once the same time has passed.
  */
-void uart_receive_pro(void) {
-    static bool     rcv_start = false;
-    static uint32_t rcv_timer = 0;
+static void rf_uart_receive(bool may_block) {
+    static bool      rcv_start = false;
+    static uint32_t  rcv_timer = 0;
+    static bool      rcv_seen  = false;
+    static systime_t rcv_seen_at;
 
     // Process at most once every ms between last iteration/transaction sent.
     if (timer_elapsed32(Usart_Mgr.TXLastCmdTm) < 1 || timer_elapsed32(rcv_timer) < 1) return;
 
-    // If there's any data, wait a bit first then process it all.
-    // If you don't do this, you may lose sync, and crash the board.
+    // If there's any data, give the rest of the frame 200 us to arrive, then
+    // process it all. If you don't do this, you may lose sync, and crash the board.
     if (uart_available()) {
-        wait_us(200);
+        if (may_block) {
+            wait_us(200);
+        } else if (!rcv_seen) {
+            rcv_seen    = true;
+            rcv_seen_at = chVTGetSystemTimeX();
+            return;
+        } else if (chTimeDiffX(rcv_seen_at, chVTGetSystemTimeX()) < TIME_US2I(200)) {
+            return;
+        }
+        rcv_seen = false;
         // Receiving serial data from RF module
         while (uart_available()) {
             uint8_t byte = uart_read();
@@ -546,6 +609,10 @@ void uart_receive_pro(void) {
         }
     }
     rcv_timer = timer_read32();
+}
+
+void uart_receive_pro(void) {
+    rf_uart_receive(true);
 }
 
 /**
@@ -668,7 +735,7 @@ void nuphy_rf_poll(void) {
         dfu_pending = false;
         if (dev_info.link_mode == LINK_USB) nuphy_rf_enter_dfu();
     }
-    uart_receive_pro();
+    rf_uart_receive(false);
 }
 
 void nuphy_rf_enter_dfu(void) {
@@ -724,6 +791,8 @@ void nuphy_rf_prepare_wakeup(void) {
 
 void nuphy_rf_request_sleep(bool keep_connection) {
     uart_send_cmd(keep_connection ? CMD_SET_CONFIG : CMD_SLEEP, 5, 5);
+    // The caller reconfigures the wake pin next.
+    uart_tx_settle();
 }
 
 bool nuphy_wireless_link_show_time_elapsed(void) {

@@ -7,7 +7,10 @@ enum {
     SIDE_STATIC,
     SIDE_BREATH,
     SIDE_OFF,
+    SIDE_RAINBOW_WAVE,
 } side_effects;
+
+#define SIDE_MODE_COUNT (SIDE_RAINBOW_WAVE + 1)
 
 #define LIGHT_COLOR_MAX 8
 // from side_logo.c
@@ -20,9 +23,7 @@ enum {
 #define LIGHT_SPEED_MAX 4
 #define RF_LED_LINK_PERIOD 500
 #define RF_LED_PAIR_PERIOD 250
-#define CHARGING_SHIFT 1
 #define RFLINK_SHIFT 0
-#define CHARGING_BREATHE 1
 
 #define RFLINK_BLINK 1
 #define LOW_BAT_BLINK_PRIOD 500

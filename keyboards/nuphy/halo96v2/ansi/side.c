@@ -17,11 +17,12 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "ansi.h"
 #include "common/config.h"
+#include "common/lighting/battery.h"
 #include "common/wireless.h"
 #include "common/wireless/timing.h"
 #include "config.h"
 #include "host.h"
-#include "is31fl3763.h"
+#include "common/drivers/is31fl3763.h"
 #include "rgb_matrix.h"
 #include "side.h"
 #include "timer.h"
@@ -31,6 +32,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define SIDE_NEW 2
 #define SIDE_BREATH 3
 #define SIDE_STATIC 4
+#define SIDE_RAINBOW_WAVE EFFECT_RAINBOW_WAVE
+#define SIDE_MODE_COUNT (SIDE_RAINBOW_WAVE + 1)
 
 #define AMBIENT_MODE_1 0
 #define AMBIENT_MODE_2 1
@@ -43,8 +46,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define LIGHT_COLOR_MAX 8
 #define LIGHT_SPEED_MAX 4
 
-static const uint8_t side_speed_table[SIDE_STATIC + 1][5] = {
-    [SIDE_WAVE] = {6, 14, 20, 25, 40}, [SIDE_MIX] = {10, 20, 25, 30, 45}, [SIDE_NEW] = {30, 50, 60, 70, 100}, [SIDE_BREATH] = {10, 20, 25, 30, 45}, [SIDE_STATIC] = {10, 20, 25, 30, 45},
+static const uint8_t side_speed_table[SIDE_MODE_COUNT][5] = {
+    [SIDE_WAVE] = {6, 14, 20, 25, 40}, [SIDE_MIX] = {10, 20, 25, 30, 45}, [SIDE_NEW] = {30, 50, 60, 70, 100}, [SIDE_BREATH] = {10, 20, 25, 30, 45}, [SIDE_STATIC] = {10, 20, 25, 30, 45}, [SIDE_RAINBOW_WAVE] = {6, 14, 20, 25, 40},
 };
 
 #define SIDE_BLINK_LIGHT 128
@@ -53,9 +56,7 @@ static const uint8_t side_speed_table[SIDE_STATIC + 1][5] = {
 #define AMBIENT_LED_COUNT 40
 #define HALO_LED_COUNT 45
 
-static const uint8_t side_light_table[6] = {
-    0, 16, 32, 64, 128, 255,
-};
+static const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1] = NUPHY_SIDE_LEVEL_TABLE;
 
 #define SIDE_INDEX 99
 
@@ -111,8 +112,8 @@ static uint8_t clamp_speed(uint8_t speed) {
 }
 
 static uint8_t clamp_brightness(uint8_t brightness) {
-    if (brightness > 5) {
-        return 5;
+    if (brightness > NUPHY_SIDE_LEVEL_MAX) {
+        return NUPHY_SIDE_LEVEL_MAX;
     }
     return brightness;
 }
@@ -190,7 +191,7 @@ static void adjust_brightness(uint8_t *brightness, uint8_t brighten) {
     *brightness = clamp_brightness(*brightness);
 
     if (brighten) {
-        if (*brightness < 5) {
+        if (*brightness < NUPHY_SIDE_LEVEL_MAX) {
             (*brightness)++;
         }
     } else if (*brightness > 0) {
@@ -287,6 +288,10 @@ void side_color_control(uint8_t dir) {
         return;
     }
 
+    if (keyboard_config.lights.side_mode == SIDE_RAINBOW_WAVE) {
+        return;
+    }
+
     if (dir) {
         keyboard_config.lights.side_color++;
         if (keyboard_config.lights.side_color >= light_color_max) {
@@ -316,7 +321,7 @@ void           side_mode_control(uint8_t dir) {
 #endif
     if (dir) {
         keyboard_config.lights.side_mode++;
-        if (keyboard_config.lights.side_mode > SIDE_STATIC) {
+        if (keyboard_config.lights.side_mode >= SIDE_MODE_COUNT) {
             keyboard_config.lights.side_mode = 0;
         }
     } else {
@@ -655,6 +660,26 @@ static void side_spectrum_mode_show(void) {
     }
 }
 
+static void side_rainbow_wave_mode_show(void) {
+    if (!consume_animation_step(keyboard_config.lights.side_mode, keyboard_config.lights.side_speed)) {
+        return;
+    }
+
+    if (side_line == 0) set_all_side_off();
+
+    side_play_point += NUPHY_RAINBOW_PHASE_STEP;
+
+    for (uint8_t i = 0; i < side_line; i++) {
+        rgb_t rgb = nuphy_picker_hsv_rgb(nuphy_rainbow_hue(side_play_point, i, HALO_LED_COUNT), keyboard_config.lights.side_static_color.sat, 255);
+        r_temp    = rgb.r;
+        g_temp    = rgb.g;
+        b_temp    = rgb.b;
+        count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
+
+        set_masked_halo_led_color(i, r_temp, g_temp, b_temp);
+    }
+}
+
 static void side_breathe_mode_show(void) {
     static uint8_t play_point = 0;
 
@@ -684,7 +709,7 @@ static void side_breathe_mode_show(void) {
 static void side_static_mode_show(void) {
     if (side_line == 0) set_all_side_off();
 
-    rgb_t rgb = nuphy_static_picker_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, keyboard_config.lights.side_brightness);
+    rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
     for (int i = 0; i < side_line; i++) {
         r_temp = rgb.r;
@@ -702,6 +727,20 @@ static void side_static_mode_show(void) {
     }
 }
 
+// Static and off have no animation step, so they used to repaint all halo LEDs
+// on every main loop pass. The repaint only has to restore LEDs an indicator
+// drew over, and frames reach the LEDs every 25 ms.
+#define HALO_REPAINT_INTERVAL_MS 20
+
+static bool consume_repaint_step(void) {
+    if (side_play_cnt < HALO_REPAINT_INTERVAL_MS) {
+        return false;
+    }
+
+    side_play_cnt = 0;
+    return true;
+}
+
 static void render_halo_effect(void) {
     switch (keyboard_config.lights.side_mode) {
         case SIDE_WAVE:
@@ -713,35 +752,23 @@ static void render_halo_effect(void) {
         case SIDE_MIX:
             side_spectrum_mode_show();
             break;
+        case SIDE_RAINBOW_WAVE:
+            side_rainbow_wave_mode_show();
+            break;
         case SIDE_BREATH:
             side_breathe_mode_show();
             break;
         case SIDE_STATIC:
-            side_static_mode_show();
+            if (consume_repaint_step()) {
+                side_static_mode_show();
+            }
             break;
         default:
-            set_all_side_off();
+            if (consume_repaint_step()) {
+                set_all_side_off();
+            }
             break;
     }
-}
-
-/**
- * @brief  bat_charging_breathe.
- */
-void bat_charging_breathe(void) {
-    static uint32_t interval_timer = 0;
-    static uint8_t  play_point     = 0;
-
-    if (timer_elapsed32(interval_timer) > 45) {
-        interval_timer = timer_read32();
-        light_point_playing(0, 4, BREATHE_TAB_LEN, &play_point);
-    }
-
-    r_temp = 0xff;
-    g_temp = 0x20;
-    b_temp = 0x00;
-    count_rgb_light(breathe_data_tab[play_point]);
-    set_indicator_on_side(r_temp, g_temp, b_temp);
 }
 
 uint8_t low_bat_blink_cnt = 6;
@@ -769,57 +796,15 @@ void low_bat_show(void) {
 /**
  * @brief  Battery level indicator
  */
-uint8_t bat_end_led = 0;
-uint8_t bat_r, bat_g, bat_b;
-void    bat_percent_led(uint8_t bat_percent) {
-    uint8_t i;
-    if (bat_percent <= 20) { // 0-20 red
-        bat_end_led = 0;
-        bat_r       = side_color_lib[0][0];
-        bat_g       = side_color_lib[0][1];
-        bat_b       = side_color_lib[0][2];
-    } else if (bat_percent <= 40) { // 20-40 orange
-        bat_end_led = 1;
-        bat_r       = side_color_lib[1][0];
-        bat_g       = side_color_lib[1][1];
-        bat_b       = side_color_lib[1][2];
-    } else if (bat_percent <= 60) { // 40-60 yellow
-        bat_end_led = 2;
-        bat_r       = side_color_lib[2][0];
-        bat_g       = side_color_lib[2][1];
-        bat_b       = side_color_lib[2][2];
-    } else if (bat_percent <= 80) { // 60-80 light blue
-        bat_end_led = 3;
-        bat_r       = side_color_lib[4][0];
-        bat_g       = side_color_lib[4][1];
-        bat_b       = side_color_lib[4][2];
-    } else { // 80-100 green
-        bat_end_led = 4;
-        bat_r       = side_color_lib[3][0];
-        bat_g       = side_color_lib[3][1];
-        bat_b       = side_color_lib[3][2];
-    }
-
-    // NOTE: dim using board config percentage value
-    bat_r = bat_r * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_g = bat_g * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_b = bat_b * keyboard_config.custom.battery_indicator_brightness / 100;
-
+void bat_percent_led(uint8_t bat_percent) {
     if (f_charging) {
         low_bat_blink_cnt = 6;
-        bat_charging_breathe();
+        nuphy_battery_charging_show(bat_percent, SIDE_LED_COUNT, set_side_led_color);
     } else if (bat_percent < 10) {
         low_bat_show();
     } else {
-        bat_end_led       = 4;
         low_bat_blink_cnt = 6;
-        for (i = 0; i < SIDE_LED_COUNT; i++) {
-            if (i <= bat_end_led) {
-                set_side_led_color(i, bat_r, bat_g, bat_b);
-            } else {
-                set_side_led_color(i, 0x00, 0x00, 0x00);
-            }
-        }
+        nuphy_battery_level_show(bat_percent, SIDE_LED_COUNT, set_side_led_color);
     }
 }
 

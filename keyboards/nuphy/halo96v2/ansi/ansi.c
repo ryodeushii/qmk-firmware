@@ -24,7 +24,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "common/wireless.h"
 #include "config.h"
 #include "host.h"
-#include "is31fl3763.h"
+#include "common/drivers/is31fl3763.h"
 #include "keyboard.h"
 #include "mcu_pwr.h"
 #include "quantum.h"
@@ -37,6 +37,13 @@ bool nuphy_highlight_custom_key_extra(uint8_t index, uint16_t keycode) {
 
     rgb_matrix_set_color(index, RGB_YELLOW);
     return true;
+}
+
+void keyboard_pre_init_kb(void) {
+    // Fast-mode Plus drive on the LED driver bus (I2C1 SCL/SDA).
+    SYSCFG->CFGR1 |= SYSCFG_CFGR1_I2C_FMP_PB8 | SYSCFG_CFGR1_I2C_FMP_PB9;
+
+    keyboard_pre_init_user();
 }
 
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
@@ -54,7 +61,6 @@ void keyboard_post_init_kb(void) {
 
 void housekeeping_task_kb(void) {
     housekeeping_task_nuphy();
-    housekeeping_task_user();
 }
 
 bool rgb_matrix_indicators_kb(void) {

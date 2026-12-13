@@ -20,7 +20,8 @@ The common layer is grouped by subsystem:
 - `common/*.h`: the supported shared include surface for board code
 - `config/`: shared config structs, defaults, EEPROM storage, and VIA helpers
 - `core/`: keyboard flow, key processing, and debounce internals
-- `lighting/`: shared lighting-facing headers and the WS2812 side driver
+- `drivers/`: LED drivers that boards add in their `rules.mk` (WS2812 side chain, threaded IS31FL3733 and IS31FL3763)
+- `lighting/`: shared lighting effects, battery display, and lighting-facing headers
 - `power/`: sleep support and shared MCU power implementation
 - `system/`: housekeeping timer helpers
 - `wireless/`: RF transport, queueing, and link helpers

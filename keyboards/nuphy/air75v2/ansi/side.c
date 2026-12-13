@@ -6,8 +6,9 @@
 #include "rgb_matrix.h"
 #include "timer.h"
 #include "side.h"
+#include "common/lighting/battery.h"
 #include "common/lighting/side_table.h"
-#include "common/lighting/ws2812-side-driver.h"
+#include "common/drivers/ws2812-side-driver.h"
 #include "common/config.h"
 #include "common/keyboard.h"
 #include "common/wireless.h"
@@ -17,17 +18,16 @@ extern bool f_dial_sw_init_ok;
 extern void kb_config_reset(void);
 
 // clang-format off
-const uint8_t side_speed_table[5][5] = {
+const uint8_t side_speed_table[SIDE_MODE_COUNT][5] = {
     [SIDE_WAVE] = {10, 14, 20, 28, 38},
+    [SIDE_RAINBOW_WAVE] = {10, 14, 20, 28, 38},
     [SIDE_MIX] = {10, 14, 20, 28, 38},
     [SIDE_BREATH] = {10, 14, 20, 28, 38},
     [SIDE_STATIC] = {50, 50, 50, 50, 50},
     [SIDE_OFF] = {50, 50, 50, 50, 50},
 };
 
-const uint8_t side_light_table[6] = {
-    0, 16, 32, 64, 128, 255,
-};
+const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1] = NUPHY_SIDE_LEVEL_TABLE;
 
 const uint8_t side_led_index_tab[SIDE_LINE] = {
     0, 1, 2, 3, 4, 5
@@ -83,7 +83,7 @@ void side_rgb_refresh(void) {
  */
 void side_brightness_control(uint8_t brighten) {
     if (brighten) {
-        if (keyboard_config.lights.side_brightness == 5) {
+        if (keyboard_config.lights.side_brightness >= NUPHY_SIDE_LEVEL_MAX) {
             return;
         } else
             keyboard_config.lights.side_brightness++;
@@ -136,14 +136,14 @@ void side_color_control(uint8_t dir) {
 void side_mode_control(uint8_t dir) {
     if (dir) {
         keyboard_config.lights.side_mode++;
-        if (keyboard_config.lights.side_mode > SIDE_OFF) {
+        if (keyboard_config.lights.side_mode >= SIDE_MODE_COUNT) {
             keyboard_config.lights.side_mode = 0;
         }
     } else {
         if (keyboard_config.lights.side_mode > 0) {
             keyboard_config.lights.side_mode--;
         } else {
-            keyboard_config.lights.side_mode = SIDE_OFF;
+            keyboard_config.lights.side_mode = SIDE_MODE_COUNT - 1;
         }
     }
 
@@ -163,6 +163,13 @@ void set_side_rgb(uint8_t r, uint8_t g, uint8_t b) {
 
 void set_indicator_on_side(uint8_t r, uint8_t g, uint8_t b) {
     set_side_rgb(r, g, b);
+}
+
+// Effects are already scaled by side_light_table, so they skip the indicator
+// dimming in set_side_rgb().
+static void set_side_effect_rgb(uint8_t r, uint8_t g, uint8_t b) {
+    for (int i = 0; i < SIDE_LINE; i++)
+        side_rgb_set_color(side_led_index_tab[i], r, g, b);
 }
 
 /**
@@ -230,7 +237,28 @@ static void side_wave_mode_show(void) {
 
         count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-        side_rgb_set_color(side_led_index_tab[i], r_temp >> 2, g_temp >> 2, b_temp >> 2);
+        side_rgb_set_color(side_led_index_tab[i], r_temp, g_temp, b_temp);
+    }
+}
+
+static void side_rainbow_wave_mode_show(void) {
+    if (side_play_cnt <= side_speed_table[keyboard_config.lights.side_mode][keyboard_config.lights.side_speed])
+        return;
+    else
+        side_play_cnt -= side_speed_table[keyboard_config.lights.side_mode][keyboard_config.lights.side_speed];
+    if (side_play_cnt > 20) side_play_cnt = 0;
+
+    side_play_point += NUPHY_RAINBOW_PHASE_STEP;
+
+    for (uint8_t i = 0; i < SIDE_LINE; i++) {
+        rgb_t rgb = nuphy_picker_hsv_rgb(nuphy_rainbow_hue(side_play_point, i, SIDE_LINE), keyboard_config.lights.side_static_color.sat, 255);
+        r_temp    = rgb.r;
+        g_temp    = rgb.g;
+        b_temp    = rgb.b;
+
+        count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
+
+        side_rgb_set_color(side_led_index_tab[i], r_temp, g_temp, b_temp);
     }
 }
 
@@ -254,9 +282,7 @@ static void side_spectrum_mode_show(void) {
 
     count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-    for (int i = 0; i < SIDE_LINE; i++) {
-        side_rgb_set_color(side_led_index_tab[i], r_temp >> 2, g_temp >> 2, b_temp >> 2);
-    }
+    set_side_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 /**
@@ -288,14 +314,14 @@ static void side_breathe_mode_show(void) {
 
     rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
-    r_temp = rgb.r >> 2;
-    g_temp = rgb.g >> 2;
-    b_temp = rgb.b >> 2;
+    r_temp = rgb.r;
+    g_temp = rgb.g;
+    b_temp = rgb.b;
 
     count_rgb_light(breathe_data_tab[play_point]);
     count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-    set_side_rgb(r_temp, g_temp, b_temp);
+    set_side_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 /**
@@ -303,15 +329,15 @@ static void side_breathe_mode_show(void) {
 
  */
 static void side_static_mode_show(void) {
-    rgb_t rgb = nuphy_static_picker_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, keyboard_config.lights.side_brightness);
+    rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.side_static_color.hue, keyboard_config.lights.side_static_color.sat, 255);
 
-    r_temp = rgb.r >> 2;
-    g_temp = rgb.g >> 2;
-    b_temp = rgb.b >> 2;
+    r_temp = rgb.r;
+    g_temp = rgb.g;
+    b_temp = rgb.b;
 
     count_rgb_light(side_light_table[keyboard_config.lights.side_brightness]);
 
-    set_side_rgb(r_temp, g_temp, b_temp);
+    set_side_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 /**
@@ -334,50 +360,8 @@ static void side_off_mode_show(void)
     set_side_rgb(r_temp, g_temp, b_temp);
 }
 
-void bat_charging_breathe(void) {
-    static uint32_t interval_timer = 0;
-    static uint8_t  play_point     = 0;
-
-    if (timer_elapsed32(interval_timer) > 10) {
-        interval_timer = timer_read32();
-        light_point_playing(0, 1, BREATHE_TAB_LEN, &play_point);
-    }
-
-    r_temp = 0x80;
-    g_temp = 0x40;
-    b_temp = 0x00;
-    count_rgb_light(breathe_data_tab[play_point]);
-    set_side_rgb(r_temp, g_temp, b_temp);
-}
-
-void bat_charging_design(uint8_t init, uint8_t r, uint8_t g, uint8_t b) {
-    static uint32_t interval_timer = 0;
-    static uint16_t show_mask      = 0x00;
-    static bool     f_move_trend   = 0;
-    uint16_t        bit_mask       = 1;
-    uint8_t         i;
-
-    if (timer_elapsed32(interval_timer) > 100) {
-        interval_timer = timer_read32();
-
-        if (f_move_trend) {
-            show_mask >>= 1;
-            if (show_mask == 0x1f >> (SIDE_LINE - init)) f_move_trend = 0;
-        } else {
-            show_mask <<= 1;
-            show_mask |= 1;
-            if (show_mask == 0x7f) f_move_trend = 1;
-        }
-    }
-
-    for (i = 0; i < SIDE_LINE; i++) {
-        if (show_mask & bit_mask) {
-            side_rgb_set_color(i, r, g, b);
-        } else {
-            side_rgb_set_color(i, 0x00, 0x00, 0x00);
-        }
-        bit_mask <<= 1;
-    }
+static void battery_led_set(uint8_t index, uint8_t r, uint8_t g, uint8_t b) {
+    side_rgb_set_color(index, r, g, b);
 }
 
 void low_bat_show(void) {
@@ -405,51 +389,14 @@ void low_bat_show(void) {
  * @brief  bat_percent_led.
  */
 void bat_percent_led(uint8_t bat_percent) {
-    uint8_t i;
-    uint8_t bat_end_led = 0;
-    uint8_t bat_r, bat_g, bat_b;
-
-    if (bat_percent <= 20) { // 0-20
-        bat_end_led = 0;
-        bat_r = 0x80, bat_g = 0, bat_b = 0; // red
-    } else if (bat_percent <= 40) {         // 20-40
-        bat_end_led = 1;
-        bat_r = 0x80, bat_g = 0x40, bat_b = 0; // orange
-    } else if (bat_percent <= 60) {            // 40-60
-        bat_end_led = 2;
-        bat_r = 0x80, bat_g = 0x80, bat_b = 0; // yellow
-    } else if (bat_percent <= 80) {            // 60-80
-        bat_end_led = 3;
-        bat_r = 0x20, bat_g = 0, bat_b = 0x80; // blue-purpleish
-    } else {                                   // 80-100
-        bat_end_led = 4;
-        bat_r = 0, bat_g = 0x80, bat_b = 0; // green
-    }
-
-    // NOTE: dim using keyboard_config.custom.battery_indicator_brightness as percentage value
-    bat_r = bat_r * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_g = bat_g * keyboard_config.custom.battery_indicator_brightness / 100;
-    bat_b = bat_b * keyboard_config.custom.battery_indicator_brightness / 100;
-
     if (f_charging) {
         low_bat_blink_cnt = 6;
-#if (CHARGING_SHIFT)
-        bat_charging_design(bat_end_led, bat_r >> 2, bat_g >> 2, bat_b >> 2);
-#else
-        bat_charging_breathe();
-#endif
-    }
-
-    else if (bat_percent < 10) {
+        nuphy_battery_charging_show(bat_percent, SIDE_LINE, battery_led_set);
+    } else if (bat_percent < 10) {
         low_bat_show();
     } else {
-        bat_end_led       = 4;
         low_bat_blink_cnt = 6;
-        for (i = 0; i <= bat_end_led; i++)
-            side_rgb_set_color(i, bat_r >> 2, bat_g >> 2, bat_b >> 2);
-
-        for (; i < SIDE_LINE; i++)
-            side_rgb_set_color(i, 0, 0, 0);
+        nuphy_battery_level_show(bat_percent, SIDE_LINE, battery_led_set);
     }
 }
 
@@ -643,6 +590,9 @@ void side_led_show(void) {
             break;
         case SIDE_OFF:
             side_off_mode_show();
+            break;
+        case SIDE_RAINBOW_WAVE:
+            side_rainbow_wave_mode_show();
             break;
     }
 

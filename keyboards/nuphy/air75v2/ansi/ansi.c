@@ -22,7 +22,7 @@ along with this program. If not, see <http://www.gnu.org/licenses/>.
 #include "common/keyboard.h"
 #include "common/keys.h"
 #include "common/lighting/highlight.h"
-#include "common/lighting/ws2812-side-driver.h"
+#include "common/drivers/ws2812-side-driver.h"
 #include "config.h"
 #include "host.h"
 #include "keyboard.h"
@@ -51,8 +51,8 @@ void keyboard_post_init_kb(void) {
 }
 
 void housekeeping_task_kb(void) {
+    // QMK core calls housekeeping_task_user() itself.
     housekeeping_task_nuphy();
-    housekeeping_task_user();
 }
 
 bool rgb_matrix_indicators_kb(void) {

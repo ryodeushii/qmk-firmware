@@ -60,17 +60,14 @@
   },
   "diode_direction": "COL2ROW",
   "ws2812": {
-    "pin": "A7",
-    "driver": "pwm"
+    "pin": "A7"
   },
   "rgb_matrix": {
-    "driver": "ws2812",
+    "driver": "custom",
     "center_point": [
       88,
       32
     ],
-    "max_brightness": 190,
-    "val_steps": 38,
     "led_process_limit": 4,
     "led_flush_limit": 26,
     "speed_steps": 52,

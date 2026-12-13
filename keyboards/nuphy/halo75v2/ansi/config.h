@@ -64,11 +64,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define I2C1_SCL_PAL_MODE 1
 #define I2C1_SDA_PAL_MODE 1
 
-#define I2C1_TIMINGR_PRESC 0U
-#define I2C1_TIMINGR_SCLDEL 0U
+// Fast-mode Plus, 1 MHz, for a 48 MHz I2C clock (RM0091 example: TIMINGR
+// 0x50100103). PB8/PB9 get the FM+ drive in keyboard_pre_init_kb().
+#define I2C1_TIMINGR_PRESC 5U
+#define I2C1_TIMINGR_SCLDEL 1U
 #define I2C1_TIMINGR_SDADEL 0U
-#define I2C1_TIMINGR_SCLH 0U
-#define I2C1_TIMINGR_SCLL 0U
+#define I2C1_TIMINGR_SCLH 1U
+#define I2C1_TIMINGR_SCLL 3U
 #define I2C1_DUTY_CYCLE FAST_DUTY_CYCLE_16_9
 
 #define DRIVER_COUNT 2
@@ -76,6 +78,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define DRIVER_2_LED_TOTAL 64
 #undef RGB_MATRIX_LED_COUNT
 #define RGB_MATRIX_LED_COUNT (DRIVER_1_LED_TOTAL + DRIVER_2_LED_TOTAL)
+// The custom driver (common/drivers/is31fl3733-thread.c) uses the IS31FL3733 LED table;
+// the "custom" driver setting does not define this.
+#define IS31FL3733_LED_COUNT RGB_MATRIX_LED_COUNT
 
 #define IS31FL3733_SW_PULLUP IS31FL3733_PUR_0K5_OHM
 #define IS31FL3733_CS_PULLDOWN IS31FL3733_PDR_0K5_OHM
@@ -130,7 +135,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define DEFAULT_SIDE_MODE_B 3
 #define DEFAULT_SIDE_MODE DEFAULT_SIDE_MODE_A
 #define DEFAULT_AMBIENT_MODE DEFAULT_SIDE_MODE_B
-#define DEFAULT_SIDE_BRIGHTNESS 2
+#define DEFAULT_SIDE_BRIGHTNESS 3
 #define DEFAULT_SIDE_SPEED 2
 #define DEFAULT_SIDE_RGB 1
 #define DEFAULT_SIDE_COLOR 0

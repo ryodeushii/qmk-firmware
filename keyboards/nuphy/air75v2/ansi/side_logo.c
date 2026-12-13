@@ -5,8 +5,8 @@
 #include "common/config.h"
 #include "side.h"
 
-extern const uint8_t side_speed_table[5][5];
-extern const uint8_t side_light_table[6];
+extern const uint8_t side_speed_table[SIDE_MODE_COUNT][5];
+extern const uint8_t side_light_table[NUPHY_SIDE_LEVEL_MAX + 1];
 extern const uint8_t breathe_data_tab[BREATHE_TAB_LEN];
 extern const uint8_t wave_data_tab[WAVE_TAB_LEN];
 extern const uint8_t flow_rainbow_color_tab[FLOW_COLOR_TAB_LEN][3];
@@ -24,7 +24,7 @@ uint32_t logo_play_timer = 0;
 
 void ambient_brightness_control(uint8_t brighten) {
     if (brighten) {
-        if (keyboard_config.lights.ambient_brightness == 5) {
+        if (keyboard_config.lights.ambient_brightness >= NUPHY_SIDE_LEVEL_MAX) {
             return;
         }
         keyboard_config.lights.ambient_brightness++;
@@ -59,14 +59,14 @@ void ambient_color_control(uint8_t dir) {
 void ambient_mode_control(uint8_t dir) {
     if (dir) {
         keyboard_config.lights.ambient_mode++;
-        if (keyboard_config.lights.ambient_mode > SIDE_OFF) {
+        if (keyboard_config.lights.ambient_mode >= SIDE_MODE_COUNT) {
             keyboard_config.lights.ambient_mode = 0;
         }
     } else {
         if (keyboard_config.lights.ambient_mode > 0) {
             keyboard_config.lights.ambient_mode--;
         } else {
-            keyboard_config.lights.ambient_mode = SIDE_OFF;
+            keyboard_config.lights.ambient_mode = SIDE_MODE_COUNT - 1;
         }
     }
     logo_play_point = 0;
@@ -76,6 +76,13 @@ void ambient_mode_control(uint8_t dir) {
 void set_logo_rgb(uint8_t r, uint8_t g, uint8_t b) {
     for (int i = SIDE_LINE; i < SIDE_LED_NUM; i++)
         side_rgb_set_color(i, r >> 2, g >> 2, b >> 2);
+}
+
+// Effects are already scaled by side_light_table, so they skip the indicator
+// dimming in set_logo_rgb().
+static void set_logo_effect_rgb(uint8_t r, uint8_t g, uint8_t b) {
+    for (int i = 0; i < LOGO_LINE; i++)
+        side_rgb_set_color(logo_led_index_tab[i], r, g, b);
 }
 
 static void logo_light_point_playing(uint8_t trend, uint8_t step, uint8_t len, uint8_t *point) {
@@ -125,7 +132,28 @@ static void logo_wave_mode_show(void) {
 
         logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
 
-        side_rgb_set_color(logo_led_index_tab[i], r_temp >> 1, g_temp >> 1, b_temp >> 1);
+        side_rgb_set_color(logo_led_index_tab[i], r_temp, g_temp, b_temp);
+    }
+}
+
+static void logo_rainbow_wave_mode_show(void) {
+    if (logo_play_cnt <= side_speed_table[keyboard_config.lights.ambient_mode][keyboard_config.lights.ambient_speed])
+        return;
+    else
+        logo_play_cnt -= side_speed_table[keyboard_config.lights.ambient_mode][keyboard_config.lights.ambient_speed];
+    if (logo_play_cnt > 20) logo_play_cnt = 0;
+
+    logo_play_point += NUPHY_RAINBOW_PHASE_STEP;
+
+    for (uint8_t i = 0; i < LOGO_LINE; i++) {
+        rgb_t rgb = nuphy_picker_hsv_rgb(nuphy_rainbow_hue(logo_play_point, i, LOGO_LINE), keyboard_config.lights.ambient_static_color.sat, 255);
+        r_temp    = rgb.r;
+        g_temp    = rgb.g;
+        b_temp    = rgb.b;
+
+        logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
+
+        side_rgb_set_color(logo_led_index_tab[i], r_temp, g_temp, b_temp);
     }
 }
 
@@ -144,9 +172,7 @@ static void logo_spectrum_mode_show(void) {
 
     logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
 
-    for (int i = 0; i < LOGO_LINE; i++) {
-        side_rgb_set_color(logo_led_index_tab[i], r_temp >> 2, g_temp >> 2, b_temp >> 2);
-    }
+    set_logo_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 static void logo_breathe_mode_show(void) {
@@ -162,26 +188,26 @@ static void logo_breathe_mode_show(void) {
 
     rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.ambient_static_color.hue, keyboard_config.lights.ambient_static_color.sat, 255);
 
-    r_temp = rgb.r >> 2;
-    g_temp = rgb.g >> 2;
-    b_temp = rgb.b >> 2;
+    r_temp = rgb.r;
+    g_temp = rgb.g;
+    b_temp = rgb.b;
 
     logo_count_rgb_light(breathe_data_tab[play_point]);
     logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
 
-    set_logo_rgb(r_temp, g_temp, b_temp);
+    set_logo_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 static void logo_static_mode_show(void) {
-    rgb_t rgb = nuphy_static_picker_rgb(keyboard_config.lights.ambient_static_color.hue, keyboard_config.lights.ambient_static_color.sat, keyboard_config.lights.ambient_brightness);
+    rgb_t rgb = nuphy_picker_hsv_rgb(keyboard_config.lights.ambient_static_color.hue, keyboard_config.lights.ambient_static_color.sat, 255);
 
-    r_temp = rgb.r >> 2;
-    g_temp = rgb.g >> 2;
-    b_temp = rgb.b >> 2;
+    r_temp = rgb.r;
+    g_temp = rgb.g;
+    b_temp = rgb.b;
 
     logo_count_rgb_light(side_light_table[keyboard_config.lights.ambient_brightness]);
 
-    set_logo_rgb(r_temp, g_temp, b_temp);
+    set_logo_effect_rgb(r_temp, g_temp, b_temp);
 }
 
 static void logo_off_mode_show(void) {
@@ -219,6 +245,9 @@ void logo_led_loop(void) {
             break;
         case SIDE_OFF:
             logo_off_mode_show();
+            break;
+        case SIDE_RAINBOW_WAVE:
+            logo_rainbow_wave_mode_show();
             break;
     }
 }

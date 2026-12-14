@@ -313,6 +313,7 @@ void housekeeping_task_nuphy(void) {
     // external from each keyboard
     side_led_show();
 
+    led_pwr_task();
     sleep_handle();
 }
 

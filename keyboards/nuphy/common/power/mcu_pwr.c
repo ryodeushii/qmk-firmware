@@ -34,6 +34,9 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "../keyboard.h"
 
 __attribute__((weak)) void nuphy_led_driver_wait_idle(void) {}
+__attribute__((weak)) bool nuphy_led_driver_busy(void) {
+    return false;
+}
 __attribute__((weak)) void nuphy_led_driver_invalidate(void) {}
 
 #if defined(DRIVER_SIDE_DI_PIN)
@@ -120,6 +123,8 @@ static bool tim6_enabled = false;
 static bool sleeping     = false;
 
 static bool rgb_led_on  = 0;
+// Power-on was requested while the LED driver was sending a frame.
+static bool rgb_led_on_pending = 0;
 static bool side_led_on = 0;
 static bool rgb_led_powered_off  = 0;
 static bool side_led_powered_off = 0;
@@ -226,7 +231,15 @@ void enter_deep_sleep(void) {
     NVIC_InitStructure.NVIC_IRQChannel = EXTI2_3_IRQn;
     NVIC_Init(&NVIC_InitStructure);
 
-    PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
+    // A key pressed before the lines were armed made its edge already; it
+    // would not wake the board. Stay awake if any row is high.
+    bool key_held = false;
+    for (uint8_t i = 0; i < ARRAY_SIZE(row_pins); i++) {
+        key_held |= gpio_read_pin(row_pins[i]);
+    }
+    if (!key_held) {
+        PWR_EnterSTOPMode(PWR_Regulator_LowPower, PWR_STOPEntry_WFI);
+    }
     EXTI->IMR &= ~wake_lines;
     EXTI->RTSR &= ~wake_lines;
     __set_PRIMASK(primask);
@@ -300,7 +313,7 @@ void led_pwr_sleep_handle(void) {
     rgb_led_powered_off  = false;
     side_led_powered_off = false;
 
-    if (rgb_led_on) {
+    if (rgb_led_on || rgb_led_on_pending) {
         rgb_led_powered_off = true;
         pwr_rgb_led_off();
     }
@@ -320,6 +333,9 @@ void led_pwr_wake_handle(void) {
         rgb_matrix_driver.init();
         rgb_matrix_set_color_all(0, 0, 0);
         rgb_matrix_update_pwm_buffers();
+        // A threaded driver may still be sending that frame; the rail then
+        // comes up from led_pwr_task() once it is out, without holding up the
+        // matrix scan.
         pwr_rgb_led_on();
     }
     if (side_led_powered_off) {
@@ -329,6 +345,7 @@ void led_pwr_wake_handle(void) {
 }
 
 void pwr_rgb_led_off(void) {
+    rgb_led_on_pending = false;
     if (!rgb_led_on) return;
 
     NUPHY_RGB_POWER_OFF();
@@ -337,6 +354,14 @@ void pwr_rgb_led_off(void) {
 
 void pwr_rgb_led_on(void) {
     if (sleeping || rgb_led_on) return;
+
+    // A transfer that straddles the power edge can leave a chip without part
+    // of its frame, which it then keeps.
+    if (nuphy_led_driver_busy()) {
+        rgb_led_on_pending = true;
+        return;
+    }
+    rgb_led_on_pending = false;
 
     NUPHY_RGB_POWER_ON();
     rgb_led_on = 1;
@@ -347,6 +372,14 @@ void pwr_rgb_led_on(void) {
 #endif
     // A flush while the rail was off does not restore the hardware PWM.
     nuphy_led_driver_invalidate();
+}
+
+void led_pwr_task(void) {
+    if (rgb_led_on_pending) pwr_rgb_led_on();
+}
+
+bool led_pwr_on_pending(void) {
+    return rgb_led_on_pending;
 }
 
 void pwr_side_led_off(void) {

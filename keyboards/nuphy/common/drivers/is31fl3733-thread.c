@@ -70,6 +70,10 @@ static uint8_t  sent_buffer[IS31FL3733_DRIVER_COUNT][PWM_REGISTER_COUNT];
 static bool     sent_valid[IS31FL3733_DRIVER_COUNT];
 static uint16_t pending_blocks[IS31FL3733_DRIVER_COUNT];
 
+// Sends of one chip's frame before the thread gives up and leaves the retry to
+// the next flush.
+#define FRAME_ATTEMPTS 3
+
 // Register address followed by up to one chip of PWM data.
 static uint8_t tx_buffer[1 + PWM_REGISTER_COUNT];
 
@@ -88,12 +92,17 @@ static void select_page(uint8_t index, uint8_t page) {
 
 // Sends the pending blocks of one chip from sent_buffer. The PWM page is
 // selected before the first block, as the stock driver does, so a chip left on
-// another page cannot take PWM data.
-static void send_chip(uint8_t index) {
+// another page cannot take PWM data. Returns whether every write was
+// acknowledged.
+static bool send_chip(uint8_t index) {
     const uint16_t pending = pending_blocks[index];
+    const uint8_t  address = i2c_addresses[index] << 1;
+    const uint8_t  unlock  = IS31FL3733_COMMAND_WRITE_LOCK_MAGIC;
+    const uint8_t  page    = IS31FL3733_COMMAND_PWM;
     uint8_t        block   = 0;
 
-    select_page(index, IS31FL3733_COMMAND_PWM);
+    bool ok = i2c_write_register(address, IS31FL3733_REG_COMMAND_WRITE_LOCK, &unlock, 1, IS31FL3733_I2C_TIMEOUT) == I2C_STATUS_SUCCESS;
+    ok &= i2c_write_register(address, IS31FL3733_REG_COMMAND, &page, 1, IS31FL3733_I2C_TIMEOUT) == I2C_STATUS_SUCCESS;
 
     while (block < PWM_BLOCK_COUNT) {
         if (!(pending & (1U << block))) {
@@ -110,8 +119,10 @@ static void send_chip(uint8_t index) {
         const uint8_t length = (block - first) * PWM_BLOCK_SIZE;
         tx_buffer[0]         = reg;
         memcpy(&tx_buffer[1], &sent_buffer[index][reg], length);
-        i2c_transmit(i2c_addresses[index] << 1, tx_buffer, length + 1, RUN_TIMEOUT);
+        ok &= i2c_transmit(address, tx_buffer, length + 1, RUN_TIMEOUT) == I2C_STATUS_SUCCESS;
     }
+
+    return ok;
 }
 
 static THD_FUNCTION(flush_thread, arg) {
@@ -122,8 +133,20 @@ static THD_FUNCTION(flush_thread, arg) {
 
         for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT; i++) {
             if (pending_blocks[i]) {
-                send_chip(i);
+                // Retry here first: no further flush may come (a final black
+                // frame before suspend, an effect that stopped rendering).
+                bool ok = false;
+                for (uint8_t attempt = 0; attempt < FRAME_ATTEMPTS && !ok; attempt++) {
+                    ok = send_chip(i);
+                }
                 pending_blocks[i] = 0;
+                if (!ok) {
+                    // The chip's PWM registers are unknown: send the whole
+                    // frame again on the next flush. The main thread reads
+                    // these flags only after frame_done, or sets them itself.
+                    sent_valid[i] = false;
+                    pwm_dirty[i]  = true;
+                }
             }
         }
 
@@ -134,6 +157,13 @@ static THD_FUNCTION(flush_thread, arg) {
 void nuphy_led_driver_wait_idle(void) {
     chBSemWait(&frame_done);
     chBSemSignal(&frame_done);
+}
+
+bool nuphy_led_driver_busy(void) {
+    chSysLock();
+    const bool busy = chBSemGetStateI(&frame_done);
+    chSysUnlock();
+    return busy;
 }
 
 void nuphy_led_driver_invalidate(void) {
@@ -252,23 +282,24 @@ static void queue_changed_blocks(uint8_t index) {
 // the bus. A frame still being sent is waited for first, so every frame that
 // is handed over goes out whole.
 static void flush(void) {
-    bool queued = false;
-
+    bool dirty = false;
     for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT; i++) {
-        if (!pwm_dirty[i]) {
-            continue;
-        }
-        if (!queued) {
-            chBSemWait(&frame_done);
-            queued = true;
-        }
-        queue_changed_blocks(i);
-        pwm_dirty[i] = false;
+        dirty |= pwm_dirty[i];
+    }
+    if (!dirty || led_pwr_on_pending()) {
+        return;
     }
 
-    if (queued) {
-        chBSemSignal(&frame_ready);
+    chBSemWait(&frame_done);
+    // The thread is idle now, so the flags it sets after a failed frame are
+    // final: check every chip again.
+    for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT; i++) {
+        if (pwm_dirty[i]) {
+            queue_changed_blocks(i);
+            pwm_dirty[i] = false;
+        }
     }
+    chBSemSignal(&frame_ready);
 }
 
 const rgb_matrix_driver_t rgb_matrix_driver = {

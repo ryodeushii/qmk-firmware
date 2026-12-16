@@ -77,6 +77,12 @@
 #    define DEFAULT_BRIGHTNESS_LEVEL 3
 #endif
 
+// The side, ambient, logo and halo lights use the same level unless a keymap
+// sets another one for them.
+#ifndef DEFAULT_SIDE_BRIGHTNESS_LEVEL
+#    define DEFAULT_SIDE_BRIGHTNESS_LEVEL DEFAULT_BRIGHTNESS_LEVEL
+#endif
+
 #ifndef DEFAULT_SIDE_SPEED
 #    ifdef DEFAULT_EFFECT_SPEED
 #        define DEFAULT_SIDE_SPEED DEFAULT_EFFECT_SPEED

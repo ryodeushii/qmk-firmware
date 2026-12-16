@@ -314,7 +314,7 @@
                             "content": [
                                 "id_side_light_speed",
                                 0,
-                                12
+                                11
                             ],
                             "options": [
                                 "1",
@@ -331,17 +331,12 @@
                             "content": [
                                 "id_side_light_color",
                                 0,
-                                13
+                                12
                             ],
                             "options": [
-                                "Red",
-                                "Orange",
-                                "Yellow",
-                                "Green",
-                                "Cyan",
-                                "Blue",
-                                "Purple",
-                                "Light-Purple"
+                                "Cyan / Blue",
+                                "Blue / Pink",
+                                "Cyan / Red"
                             ]
                         },
                         {
@@ -690,12 +685,8 @@
             "title": "Mac Dnt"
         },
         {
-            "name": "Print\nWhole",
-            "title": "PrintWhole"
-        },
-        {
-            "name": "Print\nArea",
-            "title": "PrintArea"
+            "name": "Win\nlock",
+            "title": "Win lock"
         },
         {
             "name": "Dev\nReset",
@@ -710,6 +701,14 @@
             "title": "Battery Show"
         },
         {
+            "name": "RGB\nTest",
+            "title": "Hold for 3 seconds for RGB color test"
+        },
+        {
+            "name": "Tilde",
+            "title": "SHIFT+` = ~"
+        },
+        {
             "name": "Side\nLight+",
             "title": "Side Light +"
         },
@@ -722,10 +721,6 @@
             "title": "Side Next Mode"
         },
         {
-            "name": "Ambient\nMode",
-            "title": "Ambient Next Mode"
-        },
-        {
             "name": "Side\nColor",
             "title": "Side Next Color"
         },
@@ -736,6 +731,30 @@
         {
             "name": "Side\nSlow",
             "title": "Side Speed -"
+        },
+        {
+            "name": "Ambient\nLight+",
+            "title": "Ambient Light +"
+        },
+        {
+            "name": "Ambient\nLight-",
+            "title": "Ambient Light -"
+        },
+        {
+            "name": "Ambient\nMode",
+            "title": "Ambient Next Mode"
+        },
+        {
+            "name": "Ambient\nColor",
+            "title": "Ambient Next Color"
+        },
+        {
+            "name": "Ambient\nFast",
+            "title": "Ambient Speed +"
+        },
+        {
+            "name": "Ambient\nSlow",
+            "title": "Ambient Speed -"
         },
         {
             "name": "TOG USB\nSleep",
@@ -790,16 +809,16 @@
             "title": "Toggle Deep Sleep"
         },
         {
-            "name": "TOG POWERON\nANIM",
-            "title": "Toggle Power On Animation"
-        },
-        {
             "name": "TOG BAT\nIND\nNUMERIC",
             "title": "Toggle indicator numeric visual"
         },
         {
             "name": "PRNT\nCFW\nVERSION",
             "title": "Print Custom Firmware Version"
+        },
+        {
+            "name": "TOG POWERON\nANIM",
+            "title": "Toggle Power On Animation"
         }
     ]
 }

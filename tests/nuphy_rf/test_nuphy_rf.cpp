@@ -1,12 +1,14 @@
 // Copyright 2026 NuPhy contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <vector>
 
 #include "test_common.hpp"
 
 extern "C" {
 #include "keyboards/nuphy/common/wireless/rf_protocol.h"
+#include "keyboards/nuphy/common/wireless/rf_frame.h"
 #include "keyboards/nuphy/common/wireless/rf_queue.h"
 #include "keyboards/nuphy/common/wireless/rf_reset.h"
 void set_time(uint32_t t);
@@ -161,4 +163,144 @@ TEST(NuphyRfReset, NeverSkipsPinPhasesAfterLatePoll) {
     EXPECT_EQ(rf_reset_next_phase(RF_RESET_HELD_LOW, 1000), RF_RESET_SETTLING);
     EXPECT_EQ(rf_reset_next_phase(RF_RESET_SETTLING, 49), RF_RESET_SETTLING);
     EXPECT_EQ(rf_reset_next_phase(RF_RESET_SETTLING, 50), RF_RESET_IDLE);
+}
+
+namespace {
+// A status frame: link mode, rf state, led, charge, battery.
+const uint8_t status_frame[] = {UART_HEAD, CMD_RF_STS_SYSC, 0x01, 5, 1, 2, 3, 0, 80, 1 + 2 + 3 + 0 + 80};
+
+struct RxBuffer {
+    uint8_t bytes[UART_MAX_LEN] = {};
+
+    RxBuffer(const uint8_t* frame, uint8_t length) { std::copy(frame, frame + length, bytes); }
+
+    uint8_t check(uint8_t rx_len, uint8_t* payload_len, uint8_t* frame_len = nullptr) const {
+        uint8_t unused;
+        return rf_frame_check(bytes, rx_len, frame_len ? frame_len : &unused, payload_len);
+    }
+};
+} // namespace
+
+TEST(NuphyRfFrame, AcceptsDataFrameAndReportsWhereItEnds) {
+    RxBuffer buf(status_frame, sizeof(status_frame));
+    uint8_t  payload_len = 0xff;
+    uint8_t  frame_len   = 0xff;
+    EXPECT_EQ(buf.check(sizeof(status_frame), &payload_len, &frame_len), RX_Done);
+    EXPECT_EQ(payload_len, 5);
+    EXPECT_EQ(frame_len, sizeof(status_frame));
+
+    // One receive batch can hold the start of the next frame.
+    buf.bytes[sizeof(status_frame)]     = UART_HEAD;
+    buf.bytes[sizeof(status_frame) + 1] = CMD_HAND;
+    payload_len                         = 0xff;
+    frame_len                           = 0xff;
+    EXPECT_EQ(buf.check(sizeof(status_frame) + 2, &payload_len, &frame_len), RX_Done);
+    EXPECT_EQ(payload_len, 5);
+    EXPECT_EQ(frame_len, sizeof(status_frame));
+}
+
+TEST(NuphyRfFrame, AckFollowedByDataFrameYieldsBothFrames) {
+    // The ACK of a report and a status reply in one receive batch.
+    uint8_t batch[3 + sizeof(status_frame)] = {UART_HEAD, CMD_SET_LINK, 0xA0};
+    std::copy(status_frame, status_frame + sizeof(status_frame), batch + 3);
+
+    uint8_t payload_len = 0xff;
+    uint8_t frame_len   = 0xff;
+    ASSERT_EQ(rf_frame_check(batch, sizeof(batch), &frame_len, &payload_len), RX_Done);
+    EXPECT_EQ(frame_len, 3);
+    EXPECT_EQ(payload_len, 0);
+    EXPECT_TRUE(rf_frame_is_ack(batch, frame_len));
+
+    ASSERT_EQ(rf_frame_check(batch + 3, sizeof(batch) - 3, &frame_len, &payload_len), RX_Done);
+    EXPECT_EQ(frame_len, sizeof(status_frame));
+    EXPECT_EQ(payload_len, 5);
+    EXPECT_FALSE(rf_frame_is_ack(batch + 3, frame_len));
+}
+
+TEST(NuphyRfFrame, DataFrameFollowedByAckYieldsBothFrames) {
+    uint8_t batch[sizeof(status_frame) + 3];
+    std::copy(status_frame, status_frame + sizeof(status_frame), batch);
+    const uint8_t ack[] = {UART_HEAD, CMD_SET_LINK, 0xA0};
+    std::copy(ack, ack + sizeof(ack), batch + sizeof(status_frame));
+
+    uint8_t payload_len = 0xff;
+    uint8_t frame_len   = 0xff;
+    ASSERT_EQ(rf_frame_check(batch, sizeof(batch), &frame_len, &payload_len), RX_Done);
+    ASSERT_EQ(frame_len, sizeof(status_frame));
+
+    ASSERT_EQ(rf_frame_check(batch + frame_len, sizeof(batch) - frame_len, &frame_len, &payload_len), RX_Done);
+    EXPECT_EQ(frame_len, 3);
+    EXPECT_TRUE(rf_frame_is_ack(batch + sizeof(status_frame), frame_len));
+}
+
+TEST(NuphyRfFrame, AckFollowedByTruncatedFrameKeepsTheAck) {
+    const uint8_t batch[] = {UART_HEAD, CMD_SET_LINK, 0xA0, UART_HEAD, CMD_RF_STS_SYSC, 0x01, 5, 1, 2};
+
+    uint8_t payload_len = 0xff;
+    uint8_t frame_len   = 0xff;
+    ASSERT_EQ(rf_frame_check(batch, sizeof(batch), &frame_len, &payload_len), RX_Done);
+    EXPECT_EQ(frame_len, 3);
+    EXPECT_EQ(rf_frame_check(batch + 3, sizeof(batch) - 3, &frame_len, &payload_len), RX_DATA_ERR);
+}
+
+TEST(NuphyRfFrame, RejectsTruncatedFrameEvenWhenStaleBytesMatchChecksum) {
+    // An earlier frame left its payload and checksum in the buffer.
+    RxBuffer buf(status_frame, sizeof(status_frame));
+    // The new frame declares the same length and payload start, but stops early.
+    const uint8_t truncated[] = {UART_HEAD, CMD_RF_STS_SYSC, 0x01, 5, 1, 2};
+    std::copy(truncated, truncated + sizeof(truncated), buf.bytes);
+
+    uint8_t payload_len = 0xff;
+    EXPECT_EQ(buf.check(sizeof(truncated), &payload_len), RX_DATA_ERR);
+    EXPECT_EQ(payload_len, 0);
+    // Checksum byte missing.
+    EXPECT_EQ(buf.check(sizeof(status_frame) - 1, &payload_len), RX_DATA_ERR);
+}
+
+TEST(NuphyRfFrame, RejectsWrongChecksum) {
+    RxBuffer buf(status_frame, sizeof(status_frame));
+    buf.bytes[sizeof(status_frame) - 1] ^= 1;
+    uint8_t payload_len = 0xff;
+    EXPECT_EQ(buf.check(sizeof(status_frame), &payload_len), RX_SUM_ERR);
+    EXPECT_EQ(payload_len, 0);
+}
+
+TEST(NuphyRfFrame, AcceptsThreeByteAckWithoutReadingStaleLength) {
+    // A stale oversize length byte from an earlier batch must not reject the ACK.
+    const uint8_t stale[] = {UART_HEAD, CMD_SET_LINK, 0xA0, UART_HEAD};
+    RxBuffer      buf(stale, sizeof(stale));
+
+    uint8_t payload_len = 0xff;
+    EXPECT_EQ(buf.check(3, &payload_len), RX_Done);
+    EXPECT_EQ(payload_len, 0);
+    EXPECT_TRUE(rf_frame_is_ack(buf.bytes, 3));
+
+    buf.bytes[2] = 0x00;
+    EXPECT_EQ(buf.check(3, &payload_len), RX_Done);
+    EXPECT_FALSE(rf_frame_is_ack(buf.bytes, 3));
+
+    // A data frame is never an ACK, whatever its third byte.
+    RxBuffer data(status_frame, sizeof(status_frame));
+    data.bytes[2] = 0xA0;
+    EXPECT_FALSE(rf_frame_is_ack(data.bytes, sizeof(status_frame)));
+
+    // A lone head byte has no command.
+    EXPECT_EQ(buf.check(1, &payload_len), RX_DATA_ERR);
+}
+
+TEST(NuphyRfFrame, RejectsOversizeLength) {
+    RxBuffer buf(status_frame, sizeof(status_frame));
+    buf.bytes[3]        = UART_MAX_LEN - 4;
+    uint8_t payload_len = 0xff;
+    EXPECT_EQ(buf.check(UART_MAX_LEN, &payload_len), RX_DATA_ERR);
+    EXPECT_EQ(buf.check(4, &payload_len), RX_DATA_ERR);
+    EXPECT_EQ(payload_len, 0);
+
+    // The largest length that fits the buffer is still accepted.
+    buf.bytes[3] = UART_MAX_LEN - 5;
+    for (uint8_t i = 4; i < UART_MAX_LEN - 1; i++)
+        buf.bytes[i] = 1;
+    buf.bytes[UART_MAX_LEN - 1] = UART_MAX_LEN - 5;
+    EXPECT_EQ(buf.check(UART_MAX_LEN, &payload_len), RX_Done);
+    EXPECT_EQ(payload_len, UART_MAX_LEN - 5);
 }

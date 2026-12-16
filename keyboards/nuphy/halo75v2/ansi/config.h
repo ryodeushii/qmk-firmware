@@ -135,7 +135,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define DEFAULT_SIDE_MODE_B 3
 #define DEFAULT_SIDE_MODE DEFAULT_SIDE_MODE_A
 #define DEFAULT_AMBIENT_MODE DEFAULT_SIDE_MODE_B
-#define DEFAULT_SIDE_BRIGHTNESS 3
 #define DEFAULT_SIDE_SPEED 2
 #define DEFAULT_SIDE_RGB 1
 #define DEFAULT_SIDE_COLOR 0

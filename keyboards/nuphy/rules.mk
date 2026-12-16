@@ -7,6 +7,7 @@ SRC += common/wireless/rf_driver.c  \
 	   common/config/via.c  \
 	   common/lighting/battery.c  \
 	   common/lighting/highlight.c  \
+	   common/lighting/low_battery_dim.c  \
 	   common/core/debounce.c  \
 	   common/wireless/link_mode.c  \
 	   common/system/housekeeping_timer.c  \

@@ -14,11 +14,10 @@ This directory contains the NuPhy keyboards maintained in this tree, along with 
 ## Shared Docs
 
 - [Nuphy keyboard instructions](./instructions.md)
-- [NuPhy support matrix](./support-matrix.md)
 - [Shared common implementation notes](./common/README.md)
 
 ## Notes
 
-- VIA JSON files for the supported boards live under each keyboard's `keymaps/default/` directory.
+- VIA JSON files for the supported boards live under each keyboard's `keymaps/via/` directory.
 - The shared implementation used by the refactored boards lives in `keyboards/nuphy/common`.
 - Board-specific readmes still contain per-keyboard flashing/build details.

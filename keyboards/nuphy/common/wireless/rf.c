@@ -23,6 +23,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "timing.h"
 #include "rf_driver.h"
 #include "rf_protocol.h"
+#include "rf_frame.h"
 #include "uart.h" // qmk uart.h
 #include "rf_queue.h"
 #include "rf_reset.h"
@@ -43,13 +44,6 @@ enum {
 #endif
 
 USART_MGR_STRUCT Usart_Mgr;
-// clang-format off
-#define RX_SBYTE Usart_Mgr.RXDBuf[0]
-#define RX_CMD   Usart_Mgr.RXDBuf[1]
-#define RX_ACK   Usart_Mgr.RXDBuf[2]
-#define RX_LEN   Usart_Mgr.RXDBuf[3]
-#define RX_DAT   Usart_Mgr.RXDBuf[4]
-// clang-format on
 
 bool     f_uart_ack        = 0;
 bool     f_rf_read_data_ok = 0;
@@ -133,111 +127,138 @@ void rf_submit_report(uint8_t cmd, const uint8_t *payload, uint8_t length) {
     }
 }
 
+// Handles one checked frame: 5A cmd ack len payload. Returns false for a
+// command this firmware does not handle.
+static bool rf_handle_frame(const uint8_t *frame, uint8_t frame_len, uint8_t payload_len) {
+    const uint8_t  cmd     = frame[1];
+    const uint8_t *payload = &frame[4];
+
+    if (rf_frame_is_ack(frame, frame_len)) { // Only some commands send an ACK.
+        f_uart_ack = 1;
+    }
+
+    Usart_Mgr.RXCmd = cmd;
+
+    switch (cmd) {
+        case CMD_HAND: {
+            f_rf_hand_ok = 1;
+            break;
+        }
+
+        case CMD_24G_SUSPEND: {
+            f_goto_sleep = 1;
+            break;
+        }
+
+        case CMD_NEW_ADV: {
+            f_rf_new_adv_ok = 1;
+            break;
+        }
+
+        case CMD_RF_STS_SYSC: {
+            static uint8_t error_cnt = 0;
+
+            // Status payload: link mode, rf state, led, charge, battery.
+            if (payload_len < 5) break;
+
+            if (dev_info.link_mode == payload[0]) {
+                error_cnt = 0;
+
+                dev_info.rf_state = payload[1];
+
+                if ((dev_info.rf_state == RF_CONNECT) && ((payload[2] & 0xf8) == 0)) {
+                    dev_info.rf_led = payload[2];
+                }
+
+                if ((payload[3] & 0xfc) == 0) dev_info.rf_charge = payload[3];
+
+                if (payload[4] <= 100) dev_info.rf_battery = payload[4];
+                if (dev_info.rf_battery > 0 && dev_info.rf_battery <= 100) {
+                    extern void update_bat_pct_rgb(void);
+                    update_bat_pct_rgb();
+                }
+
+            } else {
+                if (dev_info.rf_state != RF_INVAILD) {
+                    if (error_cnt >= 5) {
+                        error_cnt      = 0;
+                        f_send_channel = 1;
+                    } else {
+                        error_cnt++;
+                    }
+                }
+            }
+
+            f_rf_sts_sysc_ok = 1;
+            break;
+        }
+
+        case CMD_READ_DATA: {
+            // func_tab[4..6] hold the link settings read below.
+            if (payload_len < 7) break;
+
+            memcpy(func_tab, payload, payload_len < FUNC_VALID_LEN ? payload_len : FUNC_VALID_LEN);
+
+            if (func_tab[4] <= LINK_USB) {
+                dev_info.link_mode = func_tab[4];
+            }
+
+            if (func_tab[5] < LINK_USB) {
+                dev_info.rf_channel = func_tab[5];
+            }
+
+            if ((func_tab[6] <= LINK_BT_3) && (func_tab[6] >= LINK_BT_1)) {
+                dev_info.ble_channel = func_tab[6];
+            }
+
+            f_rf_read_data_ok = 1;
+            break;
+        }
+        default:
+            return false;
+    }
+
+    return true;
+}
+
 /**
  * @brief  Parsing the data received from the RF module.
  */
 void rf_protocol_receive(void) {
-    uint8_t i, check_sum = 0;
+    if (Usart_Mgr.RXDState != RX_Done) {
+        return;
+    }
+    sync_lost = 0;
 
-    if (Usart_Mgr.RXDState == RX_Done) {
-        sync_lost = 0;
+    // One receive batch can hold several frames: the ACK of a report is often
+    // followed directly by a status reply. A malformed frame ends the batch,
+    // because nothing after it can be told apart from its payload.
+    const uint8_t *frame     = Usart_Mgr.RXDBuf;
+    uint8_t        remaining = Usart_Mgr.RXDLen;
+    uint8_t        state     = RX_Idle;
 
-        if (RX_LEN >= UART_MAX_LEN - 4) { // is this possible? Playing it safe for undefined behaviour.
-            Usart_Mgr.RXDState = RX_DATA_ERR;
-            return;
-        } else if (Usart_Mgr.RXDLen > 4) {
-            for (i = 0; i < RX_LEN; i++)
-                check_sum += Usart_Mgr.RXDBuf[4 + i];
+    while (remaining) {
+        uint8_t frame_len;
+        uint8_t payload_len;
 
-            if (check_sum != Usart_Mgr.RXDBuf[4 + i]) {
-                Usart_Mgr.RXDState = RX_SUM_ERR;
-                return;
-            }
-        } else if (Usart_Mgr.RXDLen == 3) {
-            if (Usart_Mgr.RXDBuf[2] == 0xA0) { // Only some commands send an ACK.
-                f_uart_ack = 1;
-            }
+        state = rf_frame_check(frame, remaining, &frame_len, &payload_len);
+        if (state != RX_Done) {
+            break;
         }
+        state = rf_handle_frame(frame, frame_len, payload_len) ? RX_Idle : RX_CMD_ERR;
 
-        Usart_Mgr.RXCmd = RX_CMD;
-
-        switch (RX_CMD) {
-            case CMD_HAND: {
-                f_rf_hand_ok = 1;
-                break;
-            }
-
-            case CMD_24G_SUSPEND: {
-                f_goto_sleep = 1;
-                break;
-            }
-
-            case CMD_NEW_ADV: {
-                f_rf_new_adv_ok = 1;
-                break;
-            }
-
-            case CMD_RF_STS_SYSC: {
-                static uint8_t error_cnt = 0;
-
-                if (dev_info.link_mode == Usart_Mgr.RXDBuf[4]) {
-                    error_cnt = 0;
-
-                    dev_info.rf_state = Usart_Mgr.RXDBuf[5];
-
-                    if ((dev_info.rf_state == RF_CONNECT) && ((Usart_Mgr.RXDBuf[6] & 0xf8) == 0)) {
-                        dev_info.rf_led = Usart_Mgr.RXDBuf[6];
-                    }
-
-                    if ((Usart_Mgr.RXDBuf[7] & 0xfc) == 0) dev_info.rf_charge = Usart_Mgr.RXDBuf[7];
-
-                    if (Usart_Mgr.RXDBuf[8] <= 100) dev_info.rf_battery = Usart_Mgr.RXDBuf[8];
-                    // dev_info.rf_charge = Usart_Mgr.RXDBuf[7];
-                    if (dev_info.rf_battery > 0 && dev_info.rf_battery <= 100) {
-                        extern void update_bat_pct_rgb(void);
-                        update_bat_pct_rgb();
-                    }
-
-                } else {
-                    if (dev_info.rf_state != RF_INVAILD) {
-                        if (error_cnt >= 5) {
-                            error_cnt      = 0;
-                            f_send_channel = 1;
-                        } else {
-                            error_cnt++;
-                        }
-                    }
-                }
-
-                f_rf_sts_sysc_ok = 1;
-                break;
-            }
-
-            case CMD_READ_DATA: {
-                memcpy(func_tab, &Usart_Mgr.RXDBuf[4], 32);
-
-                if (func_tab[4] <= LINK_USB) {
-                    dev_info.link_mode = func_tab[4];
-                }
-
-                if (func_tab[5] < LINK_USB) {
-                    dev_info.rf_channel = func_tab[5];
-                }
-
-                if ((func_tab[6] <= LINK_BT_3) && (func_tab[6] >= LINK_BT_1)) {
-                    dev_info.ble_channel = func_tab[6];
-                }
-
-                f_rf_read_data_ok = 1;
-                break;
-            }
-            default:
-                Usart_Mgr.RXDState = RX_CMD_ERR;
-                return;
+        frame += frame_len;
+        remaining -= frame_len;
+        // As at the start of a batch, bytes before a head byte are dropped.
+        while (remaining && *frame != UART_HEAD) {
+            frame++;
+            remaining--;
         }
+    }
 
+    Usart_Mgr.RXDState = state;
+    if (state == RX_Idle) {
         Usart_Mgr.RXDLen      = 0;
-        Usart_Mgr.RXDState    = RX_Idle;
         Usart_Mgr.RXDOverTime = 0;
     }
 }

@@ -53,7 +53,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define IS31FL3733_I2C_ADDRESS_1 0b1010000
 #define IS31FL3733_I2C_ADDRESS_2 0b1010011
 
-#define ISSI_TIMEOUT 1
+#define IS31FL3733_I2C_TIMEOUT 1
 
 /* I2C Alternate function settings */
 #define I2C_DRIVER I2CD1
@@ -135,7 +135,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define DEFAULT_SIDE_MODE_B 3
 #define DEFAULT_SIDE_MODE DEFAULT_SIDE_MODE_A
 #define DEFAULT_AMBIENT_MODE DEFAULT_SIDE_MODE_B
-#define DEFAULT_SIDE_BRIGHTNESS 3
 #define DEFAULT_SIDE_SPEED 2
 #define DEFAULT_SIDE_RGB 1
 #define DEFAULT_SIDE_COLOR 0

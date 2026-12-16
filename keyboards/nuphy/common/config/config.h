@@ -70,12 +70,17 @@
 #    endif
 #endif
 
-#ifndef DEFAULT_SIDE_BRIGHTNESS
-#    ifdef DEFAULT_EFFECT_BRIGHTNESS
-#        define DEFAULT_SIDE_BRIGHTNESS DEFAULT_EFFECT_BRIGHTNESS
-#    else
-#        define DEFAULT_SIDE_BRIGHTNESS 6
-#    endif
+// One default brightness level (0-NUPHY_SIDE_LEVEL_MAX) for the key matrix and
+// for the side, ambient, logo and halo lights, so a fresh or reset board
+// lights them all alike. A keymap sets its own level in its config.h.
+#ifndef DEFAULT_BRIGHTNESS_LEVEL
+#    define DEFAULT_BRIGHTNESS_LEVEL 3
+#endif
+
+// The side, ambient, logo and halo lights use the same level unless a keymap
+// sets another one for them.
+#ifndef DEFAULT_SIDE_BRIGHTNESS_LEVEL
+#    define DEFAULT_SIDE_BRIGHTNESS_LEVEL DEFAULT_BRIGHTNESS_LEVEL
 #endif
 
 #ifndef DEFAULT_SIDE_SPEED
@@ -106,10 +111,6 @@
 #    define DEFAULT_AMBIENT_MODE EFFECT_WAVE
 #endif
 
-#ifndef DEFAULT_AMBIENT_BRIGHTNESS
-#    define DEFAULT_AMBIENT_BRIGHTNESS 6
-#endif
-
 #ifndef DEFAULT_AMBIENT_SPEED
 #    define DEFAULT_AMBIENT_SPEED 2
 #endif
@@ -120,10 +121,6 @@
 
 #ifndef DEFAULT_AMBIENT_COLOR
 #    define DEFAULT_AMBIENT_COLOR 6 //  FIXME: what? is this value?
-#endif
-
-#ifndef DEFAULT_RGB_MATRIX_BRIGHTNESS
-#    define DEFAULT_RGB_MATRIX_BRIGHTNESS (RGB_MATRIX_MAXIMUM_BRIGHTNESS - RGB_MATRIX_VAL_STEP * 2)
 #endif
 
 #ifndef DEFAULT_STATIC_SATURATION
@@ -138,10 +135,6 @@
 
 #ifndef RGB_MATRIX_DEFAULT_SAT
 #    define RGB_MATRIX_DEFAULT_SAT DEFAULT_STATIC_SATURATION
-#endif
-
-#ifndef RGB_MATRIX_DEFAULT_VAL
-#    define RGB_MATRIX_DEFAULT_VAL DEFAULT_RGB_MATRIX_BRIGHTNESS
 #endif
 
 #ifndef DEFAULT_SIDE_STATIC_HUE

@@ -18,6 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "ansi.h"
 #include "common/config.h"
 #include "common/lighting/battery.h"
+#include "common/lighting/low_battery_dim.h"
 #include "common/wireless.h"
 #include "common/wireless/timing.h"
 #include "config.h"
@@ -386,17 +387,8 @@ void ambient_color_control(uint8_t dir) {
 #if !NUPHY_AMBIENT_LIGHTING_ENABLED
     return;
 #endif
-    uint8_t color = clamp_color(keyboard_config.lights.side_color, FLOW_COLOR_TAB_LEN);
-
-    if (dir) {
-        color = (color + 1) % FLOW_COLOR_TAB_LEN;
-    } else {
-        color = color ? (color - 1) : (FLOW_COLOR_TAB_LEN - 1);
-    }
-
-    keyboard_config.lights.side_color = color;
-    sync_ambient_effect_state_from_side();
-    save_config_to_eeprom();
+    // Side and ambient share one color setting on this board.
+    side_color_control(dir);
 }
 
 void side_rgb_refresh(void) {
@@ -603,24 +595,24 @@ static void side_wave_mode_show(void) {
 static void side_new_mode_show(void) {
     uint8_t play_index;
 
-    if (side_play_cnt <= side_speed_table[keyboard_config.lights.side_mode][keyboard_config.lights.side_speed])
+    if (!consume_animation_step(keyboard_config.lights.side_mode, keyboard_config.lights.side_speed)) {
         return;
-    else
-        side_play_cnt -= side_speed_table[keyboard_config.lights.side_mode][keyboard_config.lights.side_speed];
-    if (side_play_cnt > 20) side_play_cnt = 0;
+    }
+
+    const uint8_t *palette = dual_side_color_lib[clamp_color(keyboard_config.lights.side_color, 3)];
 
     light_point_playing(0, 1, (side_line - 5), &side_play_point);
     play_index = side_play_point;
     if (side_line == 0) set_all_side_off();
     for (int i = 0; i <= (side_line - 5); i++) {
         if (play_index < (side_line - 5) / 2) {
-            r_temp = dual_side_color_lib[keyboard_config.lights.side_color][0];
-            g_temp = dual_side_color_lib[keyboard_config.lights.side_color][1];
-            b_temp = dual_side_color_lib[keyboard_config.lights.side_color][2];
+            r_temp = palette[0];
+            g_temp = palette[1];
+            b_temp = palette[2];
         } else {
-            r_temp = dual_side_color_lib[keyboard_config.lights.side_color][3];
-            g_temp = dual_side_color_lib[keyboard_config.lights.side_color][4];
-            b_temp = dual_side_color_lib[keyboard_config.lights.side_color][5];
+            r_temp = palette[3];
+            g_temp = palette[4];
+            b_temp = palette[5];
         }
 
         light_point_playing(1, 1, (side_line - 5), &play_index);
@@ -863,16 +855,11 @@ void bat_led_show(void) {
     } else {
         battery_percent_debounce = timer_read32();
 
+        nuphy_low_battery_dim_task(battery_percent, battery_charge_state & 0x01);
+
         if ((battery_percent < 10) && (!(battery_charge_state & 0x01))) {
             battery_show_flag = true;
             battery_show_time = timer_read32();
-            if (rgb_matrix_config.hsv.v > RGB_MATRIX_VAL_STEP) {
-                rgb_matrix_config.hsv.v = RGB_MATRIX_VAL_STEP;
-            }
-
-            if (keyboard_config.lights.side_brightness > 1) {
-                keyboard_config.lights.side_brightness = 1;
-            }
         }
     }
 

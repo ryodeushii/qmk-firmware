@@ -1,6 +1,7 @@
 #include "config.h"
 #include "../timer.h"
 #include "../wireless.h"
+#include "../lighting/low_battery_dim.h"
 #include "rgb_matrix.h"
 
 #ifdef VIA_ENABLE
@@ -63,7 +64,10 @@ void load_config_from_eeprom(void) {
 }
 
 void save_config_to_eeprom(void) {
-    write_custom_config(&keyboard_config, 0, sizeof(keyboard_config));
+    keyboard_config_t stored = keyboard_config;
+
+    nuphy_low_battery_user_brightness(&stored.lights.side_brightness, &stored.lights.ambient_brightness);
+    write_custom_config(&stored, 0, sizeof(stored));
 }
 
 __attribute__((weak)) void init_keyboard_config(void) {
@@ -77,14 +81,14 @@ __attribute__((weak)) void init_keyboard_config(void) {
     keyboard_config.common.power_on_animation  = DEFAULT_POWER_ON_ANIMATION;
     // lights
     keyboard_config.lights.side_mode                = DEFAULT_SIDE_MODE;
-    keyboard_config.lights.side_brightness          = DEFAULT_SIDE_BRIGHTNESS;
+    keyboard_config.lights.side_brightness          = DEFAULT_SIDE_BRIGHTNESS_LEVEL;
     keyboard_config.lights.side_speed               = DEFAULT_SIDE_SPEED;
     keyboard_config.lights.side_rgb                 = DEFAULT_SIDE_RGB;
     keyboard_config.lights.side_color               = DEFAULT_SIDE_COLOR;
     keyboard_config.lights.side_static_color.hue    = DEFAULT_SIDE_STATIC_HUE;
     keyboard_config.lights.side_static_color.sat    = DEFAULT_SIDE_STATIC_SAT;
     keyboard_config.lights.ambient_mode             = DEFAULT_AMBIENT_MODE;
-    keyboard_config.lights.ambient_brightness       = DEFAULT_AMBIENT_BRIGHTNESS;
+    keyboard_config.lights.ambient_brightness       = DEFAULT_SIDE_BRIGHTNESS_LEVEL;
     keyboard_config.lights.ambient_speed            = DEFAULT_AMBIENT_SPEED;
     keyboard_config.lights.ambient_rgb              = DEFAULT_AMBIENT_RGB;
     keyboard_config.lights.ambient_color            = DEFAULT_AMBIENT_COLOR;
@@ -97,6 +101,7 @@ __attribute__((weak)) void init_keyboard_config(void) {
     keyboard_config.custom.battery_indicator_numeric    = DEFAULT_BATTERY_INDICATOR_NUMERIC;
 }
 
+_Static_assert(DEFAULT_BRIGHTNESS_LEVEL <= NUPHY_SIDE_LEVEL_MAX && DEFAULT_SIDE_BRIGHTNESS_LEVEL <= NUPHY_SIDE_LEVEL_MAX, "default brightness levels must not exceed NUPHY_SIDE_LEVEL_MAX");
 _Static_assert(NUPHY_SIDE_LEVEL_MAX * RGB_MATRIX_VAL_STEP >= RGB_MATRIX_MAXIMUM_BRIGHTNESS && (NUPHY_SIDE_LEVEL_MAX - 1) * RGB_MATRIX_VAL_STEP < RGB_MATRIX_MAXIMUM_BRIGHTNESS, "RGB_MATRIX_VAL_STEP must reach RGB_MATRIX_MAXIMUM_BRIGHTNESS in exactly NUPHY_SIDE_LEVEL_MAX steps");
 
 // Maps a 0-5 brightness level onto 0-NUPHY_SIDE_LEVEL_MAX, keeping the ends.

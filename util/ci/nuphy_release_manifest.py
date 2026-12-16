@@ -9,8 +9,8 @@ from typing import Any, Mapping, Sequence, Union
 
 
 PathLike = Union[str, Path]
-BASE_VERSION = "0.32.7"
-BASE_COMMIT = "ed80e21858"
+BASE_VERSION = "0.34.8"
+BASE_COMMIT = "ec8a1b6549"
 EXPECTED_METADATA_COUNT = 5
 ALLOWED_MODES = frozenset({"USB_MODE", "THREE_MODE"})
 ALLOWED_OUTPUT_PREFIXES = frozenset({"", "wired-", "threemode-"})

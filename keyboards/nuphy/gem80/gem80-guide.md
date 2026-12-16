@@ -16,10 +16,10 @@ The physical switch on the board should be on _wireless_ mode position.
 **Battery percentage boundaries:**
 
 - 0-20 <span style="color: red">red</span>
-- 20-40 <span style="color: orange">orange</span>
-- 40-60 <span style="color: #bda50d">yellow</span>
-- 60-80 <span style="color: blue">blue-purpleish</span>
-- 80-100 <span style="color: green">green</span>
+- 21-40 <span style="color: orange">orange</span>
+- 41-60 <span style="color: #bda50d">yellow</span>
+- 61-80 <span style="color: yellowgreen">yellow-green</span>
+- 81-100 <span style="color: green">green</span>
 
 ## Sleep Mode
 
@@ -49,7 +49,7 @@ You can control the debounce value of the keypresses. This will help remove/decr
 
 Debounce values can be displayed on the board itself. The values are represented as `Esc - F9` for 10s digits and 1-0 for single digits, where Esc is treated as 0.
 
-Default values for both press and release are 5ms.
+Default press value is 5ms. Default release value is 10ms.
 
 Examples for value:
 

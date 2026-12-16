@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "qmk_base": {
-    "version": "0.32.7",
-    "commit": "ed80e21858"
+    "version": "0.34.8",
+    "commit": "ec8a1b6549"
   },
   "release_targets": [
     {

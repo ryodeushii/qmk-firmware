@@ -281,7 +281,7 @@ void kb_config_reset(void) {
     rgb_matrix_enable();
     rgb_matrix_mode(RGB_MATRIX_DEFAULT_MODE);
     rgb_matrix_set_speed(255 - RGB_MATRIX_SPD_STEP * 2);
-    rgb_matrix_sethsv(RGB_DEFAULT_COLOR, RGB_MATRIX_DEFAULT_SAT, DEFAULT_RGB_MATRIX_BRIGHTNESS);
+    rgb_matrix_sethsv(RGB_DEFAULT_COLOR, RGB_MATRIX_DEFAULT_SAT, NUPHY_SIDE_LEVEL(DEFAULT_BRIGHTNESS_LEVEL));
 
     init_keyboard_config();
     keyboard_config.been_initiated = NUPHY_CONFIG_INIT_MAGIC;
@@ -295,6 +295,30 @@ void load_eeprom_data(void) {
     if (!migrate_keyboard_config()) {
         kb_config_reset();
     }
+}
+
+// QMK draws indicators and sends LED frames only while a key effect runs. With
+// the matrix turned off (VIA "All Off"), draw them here at the usual frame
+// rate: the key LEDs go dark, and the indicators, custom-key highlights and
+// side lights still show.
+static void matrix_off_indicators_task(void) {
+    static uint32_t last_frame;
+
+    if (rgb_matrix_is_enabled() || rgb_matrix_get_suspend_state() || timer_elapsed32(last_frame) < RGB_MATRIX_LED_FLUSH_LIMIT) {
+        return;
+    }
+    last_frame = timer_read32();
+
+    // Clear what the indicators drew last frame. Side and halo LEDs driven
+    // through the matrix carry no flag and keep what side_led_show() drew.
+    for (uint8_t i = 0; i < RGB_MATRIX_LED_COUNT; i++) {
+        if (g_led_config.flags[i] != LED_FLAG_NONE) {
+            rgb_matrix_set_color(i, 0, 0, 0);
+        }
+    }
+    rgb_matrix_indicators();
+    rgb_matrix_indicators_advanced_kb(0, RGB_MATRIX_LED_COUNT);
+    rgb_matrix_update_pwm_buffers();
 }
 
 /* qmk housekeeping task */
@@ -312,6 +336,7 @@ void housekeeping_task_nuphy(void) {
     dial_sw_scan();
     // external from each keyboard
     side_led_show();
+    matrix_off_indicators_task();
 
     led_pwr_task();
     sleep_handle();

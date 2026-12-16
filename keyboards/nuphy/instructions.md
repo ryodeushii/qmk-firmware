@@ -92,7 +92,7 @@ Instructions:
 
 1. Download the [VIA desktop app](https://github.com/the-via/releases/releases/tag/v3.0.0) or open [usevia.app](https://usevia.app/) in a Chromium-based browser.
 2. Load the JSON file that matches your keyboard.
-   - For builds from this repository, prefer the JSON files linked above from `keyboards/nuphy/.../keymaps/default/`.
+   - For builds from this repository, prefer the JSON files linked above from `keyboards/nuphy/.../keymaps/via/`.
 3. In VIA, open the `Settings` tab and enable `Show Design Tab`.
 4. Open the `Design` tab and load the JSON file.
 5. Open the `Configure` tab to customize keymaps, macros, and lighting.

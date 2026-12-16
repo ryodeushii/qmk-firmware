@@ -32,10 +32,10 @@ Enter the bootloader in one way:
 
 ```
 0-20 red
-20-40 orange
-40-50 yellow
-50-80 blue-purpleish idk how to name that, you'll see :smile:
-80-100 green
+21-40 orange
+41-60 yellow
+61-80 yellow-green
+81-100 green
 ```
 
 ## Notes
@@ -71,11 +71,11 @@ The shared layer now covers:
 - debounce handling
 - RF helpers and report queueing
 - sleep/wake handling
-- MCU power-management through board-local wrapper files
+- MCU power-management through the shared `common/power/mcu_pwr.c`, with board pin maps in the board-local `mcu_pwr.h`
 
 Gem80 still keeps board-local files for matrix scanning, Gem80-specific lighting/layout behavior, and keyboard metadata.
 
-This keyboard tree is aligned with upstream QMK `0.32.7`.
+This keyboard tree is aligned with upstream QMK `0.34.8`.
 
 
 

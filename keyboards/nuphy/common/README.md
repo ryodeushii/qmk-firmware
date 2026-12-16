@@ -48,7 +48,7 @@ Each keyboard still keeps board-specific files for hardware details that are not
 - matrix scanning
 - board lighting layouts and LED placement
 - board-specific side or logo light implementations
-- board-specific wake or hardware hooks such as `halo96v2/ansi/mcu_pwr.c`
+- board-specific wake pin maps and power hook declarations such as `halo96v2/ansi/mcu_pwr.h`
 - keyboard JSON, VIA definitions, and board-specific metadata
 
 ## Dependency Map
@@ -67,4 +67,4 @@ The shared layer is intentionally directional:
 - `common/power/mcu_pwr.c` is now compiled as a normal shared source file through `keyboards/nuphy/rules.mk`.
 - Boards that need wake behavior different from the default `matrix_init_custom()` path can override the weak `nuphy_matrix_wake_init()` hook in a board-local file.
 - `common/wireless/rf_protocol.h` is intentionally internal. Boards should use the high-level helpers in `common/wireless.h` instead of depending on RF command constants.
-- The common layer has been updated for upstream QMK `0.32.7` compatibility.
+- The common layer has been updated for upstream QMK `0.34.8` compatibility.

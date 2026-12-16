@@ -94,15 +94,24 @@ void side_send_byte(uint8_t byte) {
     }
 }
 
-static rgb_t last_side_frame[SIDE_LED_NUM];
-static bool  last_side_frame_valid;
+// A frame sent right after the LED rail comes up can reach the chain before
+// every LED has finished powering up; a LED that misses leading bits shifts the
+// colors of the whole chain and keeps them. Unchanged frames are only skipped
+// once one has gone out after this window, so the chain always receives a
+// frame it was ready for.
+#define SIDE_WS2812_SETTLE_MS 100
+
+static rgb_t    last_side_frame[SIDE_LED_NUM];
+static bool     side_settling = true;
+static uint32_t side_invalidated_at;
 
 void side_ws2812_invalidate(void) {
-    last_side_frame_valid = false;
+    side_settling       = true;
+    side_invalidated_at = timer_read32();
 }
 
 void side_ws2812_setleds(const rgb_t *ledarray) {
-    if (last_side_frame_valid && memcmp(last_side_frame, ledarray, sizeof(last_side_frame)) == 0) {
+    if (!side_settling && memcmp(last_side_frame, ledarray, sizeof(last_side_frame)) == 0) {
         return;
     }
 
@@ -121,5 +130,7 @@ void side_ws2812_setleds(const rgb_t *ledarray) {
     chSysUnlock();
 
     memcpy(last_side_frame, ledarray, sizeof(last_side_frame));
-    last_side_frame_valid = true;
+    if (side_settling && timer_elapsed32(side_invalidated_at) >= SIDE_WS2812_SETTLE_MS) {
+        side_settling = false;
+    }
 }

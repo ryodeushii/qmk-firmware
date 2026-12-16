@@ -77,6 +77,10 @@ static uint16_t pending_blocks[IS31FL3733_DRIVER_COUNT];
 // Register address followed by up to one chip of PWM data.
 static uint8_t tx_buffer[1 + PWM_REGISTER_COUNT];
 
+// Whether a chip did not acknowledge the last frame. Written by the flush
+// thread before it hands back.
+static bool last_frame_failed;
+
 static BSEMAPHORE_DECL(frame_ready, true);
 static BSEMAPHORE_DECL(frame_done, false);
 static THD_WORKING_AREA(flush_thread_area, FLUSH_THREAD_STACK_SIZE);
@@ -131,6 +135,7 @@ static THD_FUNCTION(flush_thread, arg) {
     while (true) {
         chBSemWait(&frame_ready);
 
+        bool failed = false;
         for (uint8_t i = 0; i < IS31FL3733_DRIVER_COUNT; i++) {
             if (pending_blocks[i]) {
                 // Retry here first: no further flush may come (a final black
@@ -146,9 +151,11 @@ static THD_FUNCTION(flush_thread, arg) {
                     // these flags only after frame_done, or sets them itself.
                     sent_valid[i] = false;
                     pwm_dirty[i]  = true;
+                    failed        = true;
                 }
             }
         }
+        last_frame_failed = failed;
 
         chBSemSignal(&frame_done);
     }
@@ -287,6 +294,13 @@ static void flush(void) {
         dirty |= pwm_dirty[i];
     }
     if (!dirty || led_pwr_on_pending()) {
+        return;
+    }
+    // With a chip that stopped answering, every frame runs into its I2C
+    // timeouts. Waiting for such a frame would stall the key scan on each
+    // flush, so after a failed frame a frame still on the bus is not waited
+    // for; the changes stay marked and go out with a later flush.
+    if (last_frame_failed && nuphy_led_driver_busy()) {
         return;
     }
 

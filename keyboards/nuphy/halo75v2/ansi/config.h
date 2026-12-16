@@ -53,7 +53,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #define IS31FL3733_I2C_ADDRESS_1 0b1010000
 #define IS31FL3733_I2C_ADDRESS_2 0b1010011
 
-#define ISSI_TIMEOUT 1
+#define IS31FL3733_I2C_TIMEOUT 1
 
 /* I2C Alternate function settings */
 #define I2C_DRIVER I2CD1

@@ -18,6 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "ansi.h"
 #include "common/config.h"
 #include "common/lighting/battery.h"
+#include "common/lighting/low_battery_dim.h"
 #include "common/wireless.h"
 #include "common/wireless/timing.h"
 #include "config.h"
@@ -582,19 +583,11 @@ void bat_led_show(void) {
     } else {
         bat_per_debounce = timer_read32();
 
+        nuphy_low_battery_dim_task(bat_percent, charge_state & 0x01);
+
         if ((bat_percent < 10) && (!(charge_state & 0x01))) {
             bat_show_flag = true;
             bat_show_time = timer_read32();
-
-            if (rgb_matrix_config.hsv.v > RGB_MATRIX_VAL_STEP) {
-                rgb_matrix_config.hsv.v = RGB_MATRIX_VAL_STEP;
-            }
-
-            if (keyboard_config.lights.side_brightness > 1) {
-                keyboard_config.lights.side_brightness = 1;
-            }
-
-            keyboard_config.lights.ambient_brightness = keyboard_config.lights.side_brightness;
         }
     }
 

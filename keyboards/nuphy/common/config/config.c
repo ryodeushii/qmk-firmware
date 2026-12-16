@@ -1,6 +1,7 @@
 #include "config.h"
 #include "../timer.h"
 #include "../wireless.h"
+#include "../lighting/low_battery_dim.h"
 #include "rgb_matrix.h"
 
 #ifdef VIA_ENABLE
@@ -63,7 +64,10 @@ void load_config_from_eeprom(void) {
 }
 
 void save_config_to_eeprom(void) {
-    write_custom_config(&keyboard_config, 0, sizeof(keyboard_config));
+    keyboard_config_t stored = keyboard_config;
+
+    nuphy_low_battery_user_brightness(&stored.lights.side_brightness, &stored.lights.ambient_brightness);
+    write_custom_config(&stored, 0, sizeof(stored));
 }
 
 __attribute__((weak)) void init_keyboard_config(void) {
